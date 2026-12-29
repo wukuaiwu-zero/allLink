@@ -64,14 +64,24 @@ class HomePodPlugin:
 
         target_name = device_name or settings.homepod_default_name
         if target_name:
-            for dev in self._devices_cache:
-                if target_name.lower() in dev.name.lower():
-                    return dev
-            # 重新扫描一次以防设备刚上线
-            await self.discover()
-            for dev in self._devices_cache:
-                if target_name.lower() in dev.name.lower():
-                    return dev
+            for attempt in range(2):
+                if attempt:
+                    await self.discover()
+                matches = [
+                    dev
+                    for dev in self._devices_cache
+                    if target_name.casefold() in dev.name.casefold()
+                ]
+                exact = [
+                    dev
+                    for dev in matches
+                    if target_name.casefold() == dev.name.casefold()
+                ]
+                candidates = exact or matches
+                if len(candidates) == 1:
+                    return candidates[0]
+                if candidates:
+                    raise ValueError("多台音箱匹配，请检查设备名称")
             raise RuntimeError(f"未找到名称包含 '{target_name}' 的 HomePod 设备")
 
         # 默认优先返回名字或型号包含 HomePod 的设备，否则返回第一台

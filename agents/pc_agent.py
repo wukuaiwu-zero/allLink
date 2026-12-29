@@ -13,6 +13,7 @@ import asyncio
 import ctypes
 import json
 import logging
+import os
 import platform
 import subprocess
 from typing import Any, Dict, Optional
@@ -30,14 +31,10 @@ OS_NAME = platform.system().lower()  # 'windows' / 'darwin' / 'linux'
 _mac_shutdown_task: Optional[asyncio.Task] = None
 
 
-def _windows_toggle_mute() -> None:
-    """无额外依赖实现 Windows 系统静音切换 (VK_VOLUME_MUTE = 0xAD)"""
-    KEYEVENTF_EXTENDEDKEY = 0x0001
-    KEYEVENTF_KEYUP = 0x0002
-    VK_VOLUME_MUTE = 0xAD
-    user32 = ctypes.windll.user32
-    user32.keybd_event(VK_VOLUME_MUTE, 0, KEYEVENTF_EXTENDEDKEY, 0)
-    user32.keybd_event(VK_VOLUME_MUTE, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, 0)
+def _windows_mute(muted: bool) -> None:
+    from pycaw.pycaw import AudioUtilities
+
+    AudioUtilities.GetSpeakers().EndpointVolume.SetMute(int(muted), None)
 
 
 async def _mac_delayed_shutdown(minutes: int) -> None:
@@ -52,18 +49,19 @@ async def execute_local_action(action: str, params: Dict[str, Any]) -> Dict[str,
     global _mac_shutdown_task
 
     try:
+        if OS_NAME not in {"windows", "darwin"}:
+            return {"ok": False, "message": "电脑代理仅支持 Windows 和 macOS"}
         if action == "lock_screen":
             if OS_NAME == "windows":
                 ctypes.windll.user32.LockWorkStation()
             elif OS_NAME == "darwin":
                 subprocess.run(["pmset", "displaysleepnow"], check=True)
-            else:
-                subprocess.run(["loginctl", "lock-session"], check=False)
+                return {"ok": True, "message": "显示器已休眠，锁屏取决于系统设置"}
             return {"ok": True, "message": f"{OS_NAME} 已执行锁屏"}
 
         if action == "mute":
             if OS_NAME == "windows":
-                _windows_toggle_mute()
+                _windows_mute(True)
             elif OS_NAME == "darwin":
                 subprocess.run(
                     ["osascript", "-e", "set volume with output muted"], check=True
@@ -72,7 +70,7 @@ async def execute_local_action(action: str, params: Dict[str, Any]) -> Dict[str,
 
         if action == "unmute":
             if OS_NAME == "windows":
-                _windows_toggle_mute()
+                _windows_mute(False)
             elif OS_NAME == "darwin":
                 subprocess.run(
                     ["osascript", "-e", "set volume without output muted"], check=True
@@ -81,6 +79,8 @@ async def execute_local_action(action: str, params: Dict[str, Any]) -> Dict[str,
 
         if action == "shutdown_timer":
             minutes = int(params.get("minutes") or 30)
+            if not 1 <= minutes <= 1440:
+                raise ValueError("关机定时仅支持 1 至 1440 分钟")
             if OS_NAME == "windows":
                 seconds = minutes * 60
                 subprocess.run(["shutdown", "/s", "/t", str(seconds)], check=True)
@@ -111,10 +111,18 @@ async def run_agent(hub_url: str, device_id: str, device_name: str) -> None:
         f"?name={quote(device_name)}&os={quote(OS_NAME)}"
     )
 
+    secret = os.getenv("HUB_TOKEN", "").strip()
+    if not secret:
+        raise RuntimeError("请设置中枢的 HUB_TOKEN")
     while True:
         try:
             logger.info("正在连接 AllLink 中枢: %s", ws_url)
-            async with websockets.connect(ws_url, ping_interval=20, ping_timeout=20) as ws:
+            async with websockets.connect(
+                ws_url,
+                additional_headers={"Authorization": "Bearer " + secret},
+                ping_interval=20,
+                ping_timeout=20,
+            ) as ws:
                 logger.info("已成功注册到中枢！设备 ID: %s (%s)", device_id, OS_NAME)
                 async for raw in ws:
                     data = json.loads(raw)

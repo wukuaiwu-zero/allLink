@@ -1,17 +1,23 @@
+import asyncio
+import inspect
 import logging
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any, Dict
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+import httpx
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from core.access import allowed
 from core.adapters.home_assistant import ha_adapter
 from core.config import settings
 from core.llm.agent import run_ai_command
 from core.plugins.homepod import homepod_plugin
 from core.registry.devices import computer_registry
+from core.scenes import Room, Scene, house
 from core.schemas import (
     ChatCommandRequest,
     ComputerCommandRequest,
@@ -30,16 +36,61 @@ logger = logging.getLogger("alllink.hub")
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 
+
+@asynccontextmanager
+async def lifespan(app):
+    task = asyncio.create_task(house.schedule())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
 app = FastAPI(
-    title="AllLink Hub (Stage 1 MVP)",
+    lifespan=lifespan,
+    title="AllLink Hub 0.1",
     description="跨平台 AI 智能家居与音频中枢服务",
     version="0.1.0",
 )
 
+
+@app.middleware("http")
+async def authorize(request: Request, call_next):
+    path = request.scope["path"]
+    if (
+        path.startswith("/api/")
+        and path != "/api/health"
+        and not allowed(request.headers.get("authorization", ""))
+    ):
+        return JSONResponse({"detail": "配对密钥不正确"}, status_code=401)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+@app.exception_handler(ValueError)
+async def invalid(request, error):
+    return JSONResponse({"detail": str(error)}, status_code=422)
+
+
+@app.exception_handler(httpx.HTTPError)
+async def upstream(request, error):
+    return JSONResponse({"detail": "上游服务不可用，请检查地址和授权"}, status_code=502)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
+    **(
+        {"allow_private_network": True}
+        if "allow_private_network" in inspect.signature(CORSMiddleware).parameters
+        else {}
+    ),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -56,13 +107,16 @@ async def serve_web_ui():
     return FileResponse(str(index_file))
 
 
+@app.get("/sw.js", include_in_schema=False)
+async def service_worker():
+    return FileResponse(STATIC_DIR / "sw.js", media_type="text/javascript")
+
+
 @app.get("/api/health")
 async def health() -> Dict[str, Any]:
     return {
         "status": "ok",
-        "llm_configured": bool(settings.llm_api_key),
-        "llm_model": settings.llm_model,
-        "ha_mode": settings.ha_mode,
+        "version": "0.1.0",
     }
 
 
@@ -131,6 +185,9 @@ async def send_computer_command(req: ComputerCommandRequest):
 @app.websocket("/ws/agent/{device_id}")
 async def computer_agent_ws(websocket: WebSocket, device_id: str):
     """Windows / Mac mini 电脑代理通过此 WebSocket 注册并接收中枢指令"""
+    if not allowed(websocket.headers.get("authorization", "")):
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     name = websocket.query_params.get("name", device_id)
     os_type = websocket.query_params.get("os", "unknown")
@@ -150,7 +207,7 @@ async def computer_agent_ws(websocket: WebSocket, device_id: str):
     except WebSocketDisconnect:
         logger.info("PC Agent 已离线: %s", device_id)
     finally:
-        computer_registry.unregister(device_id)
+        computer_registry.unregister(device_id, websocket)
 
 
 # ==================== 3. Home Assistant 适配器接口 ====================
@@ -167,14 +224,49 @@ async def list_smart_home_devices():
 
 @app.post("/api/smart-home/command")
 async def control_smart_home_device(req: SmartDeviceCommandRequest):
-    try:
-        return await ha_adapter.execute(
-            entity_id=req.entity_id,
-            action=req.action,
-            value=req.value,
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return await house.execute(req)
+
+
+@app.get("/api/v1/state")
+async def home_state():
+    return await house.state()
+
+
+@app.put("/api/v1/room")
+async def assign_room(req: Room):
+    if not any(
+        d["entity_id"] == req.entity_id for d in await ha_adapter.list_devices()
+    ):
+        raise ValueError("设备不存在")
+    house.rooms[req.entity_id] = req.room.strip()
+    house.record("房间已更新 · " + req.entity_id)
+    return {"ok": True}
+
+
+@app.post("/api/v1/scenes")
+async def new_scene(scene: Scene):
+    return await house.put_scene(scene)
+
+
+@app.put("/api/v1/scenes/{key}")
+async def edit_scene(key: str, scene: Scene):
+    return await house.put_scene(scene, key)
+
+
+@app.delete("/api/v1/scenes/{key}")
+async def delete_scene(key: str):
+    async with house.lock:
+        if key not in house.scenes:
+            raise ValueError("场景已删除")
+        del house.scenes[key]
+        house.last.pop(key, None)
+        house.record("已删除场景")
+        return {"ok": True}
+
+
+@app.post("/api/v1/scenes/{key}/run")
+async def run_scene(key: str):
+    return await house.run(key)
 
 
 # ==================== 4. AI 自然语言指令入口 ====================

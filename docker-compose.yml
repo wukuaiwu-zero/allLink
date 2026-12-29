@@ -13,3 +13,4 @@ services:
       - .env
     volumes:
       - ./static:/app/static:ro
+      - ./.alllink:/app/.alllink

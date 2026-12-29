@@ -1,1 +1,2 @@
-websockets>=13.1
+websockets>=14,<18
+pycaw>=20251023; sys_platform == "win32"

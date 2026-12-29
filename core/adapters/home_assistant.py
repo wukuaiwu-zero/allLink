@@ -1,142 +1,264 @@
+"""Home Assistant and the isolated sample home expose the same device contract."""
+
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional
+from copy import deepcopy
+from typing import Any
 
 import httpx
 
 from core.config import settings
 
 
+def capabilities(domain, attrs):
+    if domain == "cover":
+        # Never treat garage doors or gates as window coverings.
+        if attrs.get("device_class") not in {"blind", "curtain", "shade", "shutter"}:
+            return []
+        flags = attrs.get("supported_features", 0)
+        return [
+            op
+            for bit, op in [
+                (1, "open_cover"),
+                (2, "close_cover"),
+                (4, "set_position"),
+                (8, "stop_cover"),
+            ]
+            if flags & bit
+        ]
+    if domain == "scene":
+        return ["turn_on"]
+    actions = (
+        ["turn_on", "turn_off"]
+        if domain in {"light", "switch", "fan", "climate"}
+        else []
+    )
+    if domain == "light" and (
+        attrs.get("brightness") is not None
+        or set(attrs.get("supported_color_modes") or []) - {"onoff", "unknown"}
+    ):
+        actions.append("set_brightness")
+    if domain == "climate" and (
+        attrs.get("temperature") is not None or attrs.get("supported_features", 0) & 1
+    ):
+        actions.append("set_temperature")
+    return actions
+
+
+def make_device(eid, name, state, attrs, room=""):
+    domain = eid.split(".")[0]
+    return dict(
+        entity_id=eid,
+        name=name,
+        domain=domain,
+        state=state,
+        room=room,
+        attributes=attrs,
+        capabilities=capabilities(domain, attrs),
+    )
+
+
+def sample_devices():
+    return [
+        make_device(
+            "light.living_room_main", "客厅主灯", "on", {"brightness": 80}, "客厅"
+        ),
+        make_device(
+            "cover.curtain",
+            "落地窗帘",
+            "open",
+            {
+                "current_position": 100,
+                "device_class": "curtain",
+                "supported_features": 15,
+            },
+            "客厅",
+        ),
+        make_device(
+            "climate.living",
+            "中央空调",
+            "cool",
+            {"temperature": 26, "current_temperature": 24, "hvac_mode": "cool"},
+            "客厅",
+        ),
+        make_device("switch.tv", "电视", "off", {}, "客厅"),
+        make_device(
+            "binary_sensor.presence",
+            "人体存在传感器",
+            "on",
+            {"device_class": "occupancy"},
+            "客厅",
+        ),
+        make_device(
+            "sensor.humidity",
+            "湿度传感器",
+            "48",
+            {"unit_of_measurement": "%", "device_class": "humidity"},
+            "客厅",
+        ),
+        make_device("light.bedside", "床头灯", "off", {"brightness": 30}, "卧室"),
+        make_device(
+            "climate.bedroom_ac",
+            "卧室空调",
+            "off",
+            {"temperature": 25, "hvac_mode": "cool"},
+            "卧室",
+        ),
+        make_device("light.desk_lamp", "书桌台灯", "on", {"brightness": 65}, "书房"),
+        make_device("fan.study", "循环扇", "off", {}, "书房"),
+    ]
+
+
+def validate(device, action, value=None, check_online=True):
+    if not device:
+        raise ValueError("设备不存在，请重新同步")
+    if (
+        check_online
+        and device["state"] in {"unavailable", "unknown"}
+        and device["domain"] != "scene"
+    ):
+        raise ValueError(device["name"] + " 暂不可用")
+    if action not in device["capabilities"]:
+        raise ValueError(device["name"] + " 不支持此操作")
+    if action in {"set_temperature", "set_position", "set_brightness"}:
+        attrs = device["attributes"]
+        lo, hi = (
+            (attrs.get("min_temp", 16), attrs.get("max_temp", 30))
+            if action == "set_temperature"
+            else (0, 100)
+        )
+        if type(value) not in (int, float) or not lo <= value <= hi:
+            raise ValueError(f"请输入 {lo} 到 {hi} 之间的数值")
+
+
 class SmartHomeAdapter(ABC):
-    """智能家居底座统一适配接口（面向 Home Assistant / Matter 扩展）"""
+    @abstractmethod
+    async def list_devices(self): ...
 
     @abstractmethod
-    async def list_devices(self) -> List[Dict[str, Any]]:
-        """列出所有纳管设备及其当前状态"""
-
-    @abstractmethod
-    async def execute(
-        self, entity_id: str, action: str, value: Optional[Any] = None
-    ) -> Dict[str, Any]:
-        """执行设备控制动作"""
+    async def execute(self, entity_id: str, action: str, value: Any = None): ...
 
 
 class MockHomeAssistantAdapter(SmartHomeAdapter):
-    """阶段 1 虚拟设备模拟器：用于无真实网关/米家设备时的完整联调"""
+    def __init__(self):
+        self._entities = {item["entity_id"]: item for item in sample_devices()}
 
-    def __init__(self) -> None:
-        self._entities: Dict[str, Dict[str, Any]] = {
-            "light.living_room_main": {
-                "entity_id": "light.living_room_main",
-                "name": "客厅主灯",
-                "domain": "light",
-                "state": "off",
-                "attributes": {"brightness": 80},
-            },
-            "light.desk_lamp": {
-                "entity_id": "light.desk_lamp",
-                "name": "书桌台灯",
-                "domain": "light",
-                "state": "on",
-                "attributes": {"brightness": 65},
-            },
-            "climate.bedroom_ac": {
-                "entity_id": "climate.bedroom_ac",
-                "name": "卧室空调",
-                "domain": "climate",
-                "state": "off",
-                "attributes": {"temperature": 25, "hvac_mode": "cool"},
-            },
-        }
+    async def list_devices(self):
+        return deepcopy(list(self._entities.values()))
 
-    async def list_devices(self) -> List[Dict[str, Any]]:
-        return list(self._entities.values())
-
-    async def execute(
-        self, entity_id: str, action: str, value: Optional[Any] = None
-    ) -> Dict[str, Any]:
-        entity = self._entities.get(entity_id)
-        if not entity:
-            # 支持按中文名模糊匹配
-            for item in self._entities.values():
-                if entity_id in item["name"]:
-                    entity = item
-                    break
-        if not entity:
-            raise ValueError(f"未找到虚拟设备: {entity_id}")
-
+    async def execute(self, entity_id, action, value=None):
+        item = self._entities.get(entity_id)
+        if not item:
+            item = next(
+                (d for d in self._entities.values() if d["name"] == entity_id), None
+            )
+        validate(item, action, value)
+        attrs = item["attributes"]
         if action == "turn_on":
-            entity["state"] = "on"
+            item["state"] = attrs.get("hvac_mode", "on")
+            if attrs.get("brightness") == 0:
+                attrs["brightness"] = 80
         elif action == "turn_off":
-            entity["state"] = "off"
-        elif action == "set_brightness":
-            entity["state"] = "on"
-            entity["attributes"]["brightness"] = max(0, min(100, int(value or 50)))
+            item["state"] = "off"
         elif action == "set_temperature":
-            entity["state"] = "on"
-            entity["attributes"]["temperature"] = max(16, min(30, int(value or 25)))
-        else:
-            raise ValueError(f"不支持的动作: {action}")
-
-        return {
-            "ok": True,
-            "mode": "mock",
-            "device": entity,
-            "message": f"[模拟HA] 已对 {entity['name']} 执行 {action}"
-            + (f" ({value})" if value is not None else ""),
-        }
+            attrs["temperature"] = value
+            item["state"] = attrs.get("hvac_mode", "cool")
+        elif action == "set_brightness":
+            attrs["brightness"] = round(value)
+            item["state"] = "on" if value else "off"
+        elif action != "stop_cover":
+            position = {"open_cover": 100, "close_cover": 0}.get(action, value)
+            attrs["current_position"] = round(position)
+            item["state"] = "open" if position else "closed"
+        return dict(
+            ok=True, mode="mock", device=deepcopy(item), message=f"已更新{item['name']}"
+        )
 
 
 class RealHomeAssistantAdapter(SmartHomeAdapter):
-    """真实 Home Assistant REST API 适配器（.env 设置 HA_MODE=real 即可一键切换）"""
-
-    def __init__(self, base_url: str, token: str) -> None:
+    def __init__(self, base_url, token):
         self.base_url = base_url.rstrip("/")
-        self.headers = {
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        }
+        self.headers = {"Authorization": f"Bearer {token}"}
+        self.known = {}
 
-    async def list_devices(self) -> List[Dict[str, Any]]:
+    async def list_devices(self):
         async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(
-                f"{self.base_url}/api/states", headers=self.headers
-            )
+            resp = await client.get(self.base_url + "/api/states", headers=self.headers)
             resp.raise_for_status()
-            states = resp.json()
-
         devices = []
-        for item in states:
-            eid = item.get("entity_id", "")
-            domain = eid.split(".")[0] if "." in eid else ""
-            if domain in {"light", "switch", "climate", "fan", "media_player"}:
-                devices.append(
-                    {
-                        "entity_id": eid,
-                        "name": item.get("attributes", {}).get("friendly_name", eid),
-                        "domain": domain,
-                        "state": item.get("state"),
-                        "attributes": item.get("attributes", {}),
-                    }
+        for item in resp.json():
+            eid = item["entity_id"]
+            domain = eid.partition(".")[0]
+            attrs = item.get("attributes") or {}
+            if domain not in {
+                "light",
+                "switch",
+                "climate",
+                "fan",
+                "media_player",
+                "cover",
+                "sensor",
+                "binary_sensor",
+                "scene",
+            }:
+                continue
+            if domain in {"sensor", "binary_sensor"} and attrs.get(
+                "device_class"
+            ) not in {
+                "temperature",
+                "humidity",
+                "illuminance",
+                "occupancy",
+                "motion",
+                "presence",
+                "opening",
+                "window",
+            }:
+                continue
+            if domain == "cover" and not capabilities(domain, attrs):
+                continue
+            public = {
+                key: attrs[key]
+                for key in (
+                    "brightness",
+                    "supported_color_modes",
+                    "current_position",
+                    "device_class",
+                    "supported_features",
+                    "temperature",
+                    "current_temperature",
+                    "min_temp",
+                    "max_temp",
+                    "unit_of_measurement",
                 )
+                if attrs.get(key) is not None
+            }
+            if domain == "light" and "brightness" in public:
+                public["brightness"] = round(100 * public["brightness"] / 255)
+            devices.append(
+                make_device(
+                    eid, attrs.get("friendly_name") or eid, item["state"], public
+                )
+            )
+        self.known = {d["entity_id"]: d for d in devices}
         return devices
 
-    async def execute(
-        self, entity_id: str, action: str, value: Optional[Any] = None
-    ) -> Dict[str, Any]:
-        domain = entity_id.split(".")[0]
-        payload: Dict[str, Any] = {"entity_id": entity_id}
-
-        if action in {"turn_on", "turn_off"}:
-            service = action
-        elif action == "set_brightness":
-            service = "turn_on"
-            payload["brightness_pct"] = max(0, min(100, int(value or 50)))
+    async def execute(self, entity_id, action, value=None):
+        if entity_id not in self.known:
+            await self.list_devices()
+        device = self.known.get(entity_id)
+        validate(device, action, value)
+        domain = device["domain"]
+        payload = {"entity_id": entity_id}
+        service = action
+        if action == "set_brightness":
+            service = "turn_on" if value else "turn_off"
+            if value:
+                payload["brightness_pct"] = round(value)
         elif action == "set_temperature":
-            service = "set_temperature"
-            payload["temperature"] = int(value or 25)
-        else:
-            raise ValueError(f"不支持的动作: {action}")
-
+            payload["temperature"] = value
+        elif action == "set_position":
+            service = "set_cover_position"
+            payload["position"] = round(value)
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.post(
                 f"{self.base_url}/api/services/{domain}/{service}",
@@ -144,20 +266,21 @@ class RealHomeAssistantAdapter(SmartHomeAdapter):
                 json=payload,
             )
             resp.raise_for_status()
+        return dict(
+            ok=True,
+            mode="real",
+            entity_id=entity_id,
+            action=action,
+            message="已发送至 Home Assistant",
+        )
 
-        return {
-            "ok": True,
-            "mode": "real",
-            "entity_id": entity_id,
-            "action": action,
-            "message": f"[Home Assistant] 已调用 {domain}.{service} -> {entity_id}",
-        }
 
-
-def create_ha_adapter() -> SmartHomeAdapter:
-    if settings.ha_mode.lower() == "real" and settings.ha_token:
+def create_ha_adapter():
+    if settings.ha_mode == "real":
+        if not settings.ha_token:
+            raise RuntimeError("HA_MODE=real 需要配置 HA_TOKEN")
         return RealHomeAssistantAdapter(settings.ha_url, settings.ha_token)
     return MockHomeAssistantAdapter()
 
 
-ha_adapter: SmartHomeAdapter = create_ha_adapter()
+ha_adapter = create_ha_adapter()

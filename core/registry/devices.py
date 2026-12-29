@@ -23,7 +23,7 @@ class ComputerRegistry:
 
     def __init__(self) -> None:
         self._devices: Dict[str, ComputerDevice] = {}
-        self._pending: Dict[str, asyncio.Future] = {}
+        self._pending = {}
 
     def register(
         self,
@@ -44,8 +44,9 @@ class ComputerRegistry:
         self._devices[device_id] = dev
         return dev
 
-    def unregister(self, device_id: str) -> None:
-        self._devices.pop(device_id, None)
+    def unregister(self, device_id: str, socket: WebSocket) -> None:
+        if device_id in self._devices and self._devices[device_id].websocket is socket:
+            self._devices.pop(device_id, None)
 
     def handle_agent_message(self, device_id: str, data: Dict[str, Any]) -> None:
         dev = self._devices.get(device_id)
@@ -55,8 +56,12 @@ class ComputerRegistry:
         msg_type = data.get("type")
         if msg_type == "command_result":
             req_id = data.get("request_id")
-            if req_id and req_id in self._pending:
-                fut = self._pending.pop(req_id)
+            if (
+                req_id
+                and req_id in self._pending
+                and self._pending[req_id][0] == device_id
+            ):
+                _, fut = self._pending.pop(req_id)
                 if not fut.done():
                     fut.set_result(data)
 
@@ -75,25 +80,26 @@ class ComputerRegistry:
 
     def _find_device(self, target: str) -> Optional[ComputerDevice]:
         key = target.strip().lower()
-        if key in self._devices:
-            return self._devices[key]
-        for dev in self._devices.values():
-            if (
-                key in dev.device_id.lower()
-                or key in dev.name.lower()
-                or key in dev.os_type.lower()
-            ):
-                return dev
-        # 常见中文别名匹配
-        if any(w in key for w in ("win", "台式", "电脑")):
-            for dev in self._devices.values():
-                if dev.os_type.lower() == "windows":
-                    return dev
-        if any(w in key for w in ("mac", "苹果", "mini")):
-            for dev in self._devices.values():
-                if dev.os_type.lower() in {"darwin", "macos", "mac"}:
-                    return dev
-        return None
+        if not key:
+            raise ValueError("请指定电脑")
+        devices = list(self._devices.values())
+        for attr in ("device_id", "name"):
+            exact = [dev for dev in devices if getattr(dev, attr).lower() == key]
+            if len(exact) == 1:
+                return exact[0]
+            if len(exact) > 1:
+                raise ValueError("多台电脑匹配，请指定设备 ID")
+        alias = {"mac": "darwin", "苹果": "darwin", "win": "windows"}.get(key, key)
+        matches = [
+            dev
+            for dev in devices
+            if alias == dev.os_type.lower()
+            or key in dev.device_id.lower()
+            or key in dev.name.lower()
+        ]
+        if len(matches) > 1:
+            raise ValueError("多台电脑匹配，请指定设备 ID")
+        return matches[0] if matches else None
 
     async def send_command(
         self,
@@ -112,7 +118,7 @@ class ComputerRegistry:
         req_id = uuid.uuid4().hex
         loop = asyncio.get_running_loop()
         fut: asyncio.Future = loop.create_future()
-        self._pending[req_id] = fut
+        self._pending[req_id] = (dev.device_id, fut)
 
         payload = {
             "type": "command",
@@ -131,8 +137,9 @@ class ComputerRegistry:
                 "message": result.get("message", f"已向 {dev.name} 下发 {action}"),
             }
         except asyncio.TimeoutError as exc:
-            self._pending.pop(req_id, None)
             raise RuntimeError(f"等待电脑 {dev.name} 响应超时") from exc
+        finally:
+            self._pending.pop(req_id, None)
 
 
 computer_registry = ComputerRegistry()

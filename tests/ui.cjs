@@ -1,0 +1,193 @@
+// Requires Playwright. Only pair with a disposable loopback mock server.
+const assert = require('node:assert/strict');
+const { pathToFileURL } = require('node:url');
+const fs = require('node:fs');
+const http = require('node:http');
+const { chromium, webkit } = require('playwright');
+const engine = process.env.TEST_BROWSER === 'webkit' ? webkit : chromium;
+const hub = process.env.TEST_HUB,
+  token = process.env.TEST_TOKEN;
+const lamp = 'light.living_room_main';
+// Close a test-only listener so both engines experience an actual server outage.
+// Playwright WebKit's context.setOffline can reject before dispatching to a service worker.
+async function testOfflineShell(page) {
+  const server = http.createServer(async (req, res) => {
+    const path = req.url;
+    if (req.method !== 'GET' || !(path === '/' || path === '/sw.js' || path.startsWith('/static/'))) {
+      res.writeHead(404).end();
+      return;
+    }
+    try {
+      const upstream = await fetch(hub + path, { redirect: 'error' });
+      res.writeHead(upstream.status, {
+        'Content-Type': upstream.headers.get('content-type'),
+        'Cache-Control': 'no-store',
+      });
+      res.end(Buffer.from(await upstream.arrayBuffer()));
+    } catch {
+      res.writeHead(502).end();
+    }
+  });
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const address = 'http://127.0.0.1:' + server.address().port + '/';
+  try {
+    await page.goto(address);
+    await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated', undefined, {
+      timeout: 15000,
+    });
+    assert.ok(await page.evaluate(async () => Boolean(await caches.match('/'))));
+  } finally {
+    await new Promise(resolve => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+  }
+  await assert.rejects(fetch(address));
+  await page.reload();
+  assert.equal(await page.locator('.card').count(), 10);
+  assert.equal(await page.evaluate(fs.readFileSync('tests/native-scene.js', 'utf8')), 'PASS');
+  const urls = await page.evaluate(async () => {
+    const cache = await caches.open((await caches.keys()).find(k => k.startsWith('alllink-shell-')));
+    return (await cache.keys()).map(request => new URL(request.url).pathname);
+  });
+  assert.ok(urls.includes('/static/app.js') && !urls.some(path => path.startsWith('/api/')));
+  console.log('PASS offline web app and movie scene after closing the server');
+}
+
+async function test() {
+  const browser = await engine.launch({ executablePath: process.env.BROWSER_PATH });
+  const errors = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.on('pageerror', e => errors.push(e.message));
+    page.setDefaultTimeout(5500);
+    const pick = action => page.locator('[data-do="' + action + '"]:visible').first();
+    const ready = () => page.waitForSelector('body:not([aria-busy])');
+    const click = async a => {
+      await pick(a).click();
+      await ready();
+    };
+    const submit = async id => {
+      await page.locator(id + ' button[type=submit]').click();
+      await ready();
+    };
+    const content = async (which, text) =>
+      assert.ok((await page.locator(which).innerText()).includes(text), which + ' missing ' + text);
+    const check = async (d, text) =>
+      assert.ok((await pick('device:' + d).innerText()).includes(text), 'missing ' + text + ' for ' + d);
+    const app = pathToFileURL('build/AllLink.html').href;
+    const probe = await browser.newPage();
+    await probe.goto(app);
+    assert.equal(await probe.evaluate(fs.readFileSync('tests/native-scene.js', 'utf8')), 'PASS');
+    await probe.close();
+    console.log('PASS', engine.name(), 'native scene test script');
+    await page.goto(app);
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        'horizontal overflow ' + width,
+      );
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.locator('.card').count(), 10);
+    await click('run:movie');
+    await check(lamp, '15%');
+    await check('cover.curtain', '0%');
+    await check('switch.tv', '已开启');
+    await click('filter:卧室');
+    assert.equal(await page.locator('.card').count(), 2);
+    await click('filter:');
+    await click('device:' + lamp);
+    await page.locator('#sheet [type=range]').fill('64');
+    await click('range:set_brightness');
+    await check(lamp, '64%');
+    await click('device:' + lamp);
+    await page.fill('#room', '起居室');
+    await click('saveRoom');
+    await page.reload();
+    await check(lamp, '起居室');
+    await check(lamp, '64%');
+    await click('go:assistant');
+    await page.fill('#chat input', '客厅主灯调到35%');
+    await page.locator('#chat button.primary').click();
+    await content('#sheet', '35%');
+    await click('confirm');
+    await click('go:home');
+    await check(lamp, '35%');
+    await click('go:activity');
+    await content('#view', '35%');
+    await click('go:scenes');
+    await click('create');
+    await page.fill('input[name=sceneName]', '睡前');
+    await page.selectOption('[data-command="light.bedside"]', 'turn_on');
+    await submit('#editor');
+    const edit = await page.locator('button[aria-label="编辑睡前"]').getAttribute('data-do');
+    await click(edit);
+    await page.fill('input[name=sceneName]', '读书');
+    await submit('#editor');
+    await click(edit.replace('edit:', 'run:'));
+    await click('go:home');
+    await check('light.bedside', '30%');
+    await click('go:scenes');
+    await click(edit);
+    await click('delete');
+    await click('remove');
+    assert.equal(await page.locator('button[aria-label="编辑读书"]').count(), 0);
+    console.log('PASS offline demo controls, storage, room, confirmation, scenes and activity');
+    if (hub) {
+      assert.match(hub, /^http:\/\/127\.0\.0\.1:\d+$/);
+      assert.ok(token);
+      const verify = await page.request.get(hub + '/api/v1/state', {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      assert.equal((await verify.json()).mode, 'mock', 'Use a mock hub only');
+      await click('go:settings');
+      await click('connect');
+      await page.fill('[name=url]', hub);
+      await page.fill('[name=key]', 'invalid-demo-test-token');
+      await submit('#pair');
+      await content('#snack', '密钥不正确');
+      await page.fill('[name=key]', token);
+      await page.check('[name=remember]');
+      await submit('#pair');
+      await content('#top', '模拟中枢');
+      await click('run:movie');
+      await check(lamp, '15%');
+      await page.reload();
+      await page.waitForSelector('.card');
+      await check(lamp, '15%');
+      await click('go:scenes');
+      await click('create');
+      await page.fill('[name=sceneName]', '集成测试');
+      await page.fill('[name=time]', '06:37');
+      await page.selectOption('[data-command="light.bedside"]', 'turn_off');
+      await submit('#editor');
+      await content('#view', '06:37');
+      await page.locator('button[aria-label="编辑集成测试"]').last().click();
+      await click('delete');
+      await click('remove');
+      await click('go:home');
+      await page.context().setOffline(true);
+      await click('refresh');
+      await content('#top', '连接中断');
+      assert.equal(await page.locator('.card').count(), 0);
+      await page.context().setOffline(false);
+      await click('refresh');
+      await check(lamp, '15%');
+      await click('go:settings');
+      await click('disconnect');
+      await check(lamp, '35%');
+      assert.equal(await page.evaluate(() => localStorage.getItem('alllink.link')), 'null');
+      console.log('PASS bad token, pairing, persisted session, schedule, offline recovery, demo isolation');
+      await testOfflineShell(page);
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+}
+test().catch(e => {
+  console.error(e);
+  process.exitCode = 1;
+});

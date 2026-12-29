@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,6 +12,8 @@ class Settings(BaseSettings):
 
     hub_host: str = "0.0.0.0"
     hub_port: int = 8000
+    hub_token: str = ""
+    data_dir: str = ".alllink"
 
     # LLM (OpenAI 兼容接口或本地 Ollama)
     llm_base_url: str = "https://api.deepseek.com/v1"
@@ -21,7 +25,7 @@ class Settings(BaseSettings):
     tts_voice: str = "zh-CN-XiaoxiaoNeural"
 
     # Home Assistant 适配器 (mock / real)
-    ha_mode: str = "mock"
+    ha_mode: Literal["mock", "real"] = "mock"
     ha_url: str = "http://127.0.0.1:8123"
     ha_token: str = ""
 

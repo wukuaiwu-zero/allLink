@@ -9,6 +9,8 @@ from core.adapters.home_assistant import ha_adapter
 from core.config import settings
 from core.plugins.homepod import homepod_plugin
 from core.registry.devices import computer_registry
+from core.scenes import house
+from core.schemas import SmartDeviceCommandRequest
 
 logger = logging.getLogger(__name__)
 
@@ -146,11 +148,7 @@ async def _execute_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
                 minutes=args.get("minutes"),
             )
         if name == "control_smart_device":
-            return await ha_adapter.execute(
-                entity_id=args["entity_id"],
-                action=args["action"],
-                value=args.get("value"),
-            )
+            return await house.execute(SmartDeviceCommandRequest(**args))
         return {"ok": False, "message": f"未知工具: {name}"}
     except Exception as exc:
         logger.exception("Tool execution failed: %s", name)

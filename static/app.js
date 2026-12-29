@@ -1,0 +1,958 @@
+'use strict';
+(() => {
+  const $ = s => document.querySelector(s);
+  const hostedByHub = Boolean($('script[src="/static/app.js"]')) && /^https?:$/.test(location.protocol);
+  const $$ = s => Array.from(document.querySelectorAll(s));
+  const escape = x =>
+    String(x ?? '').replace(
+      /[&<>"']/g,
+      c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+    );
+  const icon = key =>
+    `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${Object.prototype.hasOwnProperty.call(icons, key) ? icons[key] : icons['layout-grid']}</svg>`;
+  const symbol = (key, tone = 'mint') => `<span class="symbol ${tone}">${icon(key)}</span>`;
+  const button = (text, action, cls = 'neutral', attr = '') =>
+    `<button type="button" class="${cls}" data-do="${escape(action)}" ${attr}>${text}</button>`;
+  const round = (name, action, label) => button(icon(name), action, 'round', `aria-label="${label}"`);
+  const copy = data => JSON.parse(JSON.stringify(data));
+  const read = (key, fallback) => {
+    try {
+      return JSON.parse(localStorage.getItem('alllink.' + key)) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  function write(key, data) {
+    try {
+      localStorage.setItem('alllink.' + key, JSON.stringify(data));
+    } catch {
+      toast('此设备暂不支持本地保存', true);
+    }
+  }
+  const pages = {
+    home: ['我的家', 'house'],
+    scenes: ['场景', 'layers-3'],
+    assistant: ['管家', 'sparkles'],
+    activity: ['动态', 'history'],
+    settings: ['设置', 'settings'],
+  };
+  const types = {
+    light: ['lightbulb', 'gold'],
+    cover: ['blinds', 'purple'],
+    climate: ['air-vent', 'blue'],
+    fan: ['fan', 'mint'],
+    switch: ['plug-zap', 'coral'],
+    binary_sensor: ['person-standing', 'mint'],
+    sensor: ['droplet', 'blue'],
+    scene: ['layers-3', 'purple'],
+    media_player: ['speaker', 'blue'],
+  };
+  const verbs = {
+    turn_on: '打开',
+    turn_off: '关闭',
+    set_brightness: '亮度',
+    set_temperature: '温度',
+    set_position: '开合度',
+    open_cover: '拉开',
+    close_cover: '合拢',
+    stop_cover: '停止',
+  };
+  const colors = ['mint', 'purple', 'blue', 'gold', 'coral'];
+  const noDevice = msg => `<div class="empty">${icon('scan-line')}${escape(msg)}</div>`;
+  const fresh = () => copy(sampleHome);
+  let link = read('link', null),
+    data = link ? null : read('demo', fresh());
+  let page = 'home',
+    room = '',
+    active = '',
+    busy = false,
+    offline = !!link,
+    lastError = '',
+    timer,
+    serial = 0;
+  let draft = null,
+    pods = [],
+    computers = [],
+    preview = null,
+    messages = [],
+    lastFocus;
+  const find = id => data?.devices.find(d => d.entity_id === id);
+  const sceneBy = id => data?.scenes.find(d => d.id === id);
+  const isOn = d => !['off', 'closed', 'unavailable', 'unknown', 'idle', 'standby'].includes(d.state);
+  const broken = d => ['unknown', 'unavailable'].includes(d.state) && d.domain !== 'scene';
+  const known = d => d?.capabilities?.length > 0;
+  function toast(text, bad = false) {
+    const snack = $('#snack');
+    snack.hidden = false;
+    snack.textContent = text;
+    snack.className = bad ? 'bad' : '';
+    clearTimeout(timer);
+    timer = setTimeout(() => (snack.hidden = true), bad ? 4500 : 2400);
+  }
+  function dialog(title, html) {
+    if ($('#overlay').hidden) lastFocus = document.activeElement;
+    $('#sheet').innerHTML =
+      `<div class="between"><h2 id="dialogTitle">${escape(title)}</h2>${round('x', 'close', '关闭面板')}</div>${html}`;
+    $('#overlay').hidden = false;
+    document.body.style.overflow = 'hidden';
+    $('#sheet').scrollTop = 0;
+    $('#sheet button').focus({ preventScroll: true });
+  }
+  function close() {
+    $('#overlay').hidden = true;
+    document.body.style.overflow = '';
+    $('#sheet').replaceChildren();
+    lastFocus?.focus({ preventScroll: true });
+  }
+  function confirmBox(title, message, action, label = '确认执行') {
+    dialog(
+      title,
+      `<div class="stack"><p>${escape(message)}</p>${button(label, action, 'primary full')}</div>`,
+    );
+  }
+  function record(message, ok = true) {
+    data.events.unshift({ at: new Date().toISOString(), message, ok });
+    data.events = data.events.slice(0, 100);
+    write('demo', data);
+  }
+  async function api(path, body, method = body ? 'POST' : 'GET', target = link) {
+    if (!target) throw Error('未连接中枢');
+    const abort = new AbortController(),
+      timeout = setTimeout(() => abort.abort(), method === 'GET' ? 14500 : 45000);
+    let res;
+    try {
+      res = await fetch(target.url + '/api/' + path, {
+        method,
+        signal: abort.signal,
+        cache: 'no-store',
+        credentials: 'omit',
+        redirect: 'error',
+        headers: {
+          Authorization: 'Bearer ' + target.key,
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch (e) {
+      throw Error(
+        e.name === 'AbortError' ? '请求超时，请核对设备状态' : '连接失败，请检查中枢地址和局域网权限',
+      );
+    } finally {
+      clearTimeout(timeout);
+    }
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || !payload)
+      throw Error(typeof payload?.detail === 'string' ? payload.detail : '中枢响应异常 (' + res.status + ')');
+    return payload;
+  }
+  async function readHome(target) {
+    const res = await api('v1/state', null, 'GET', target);
+    if (
+      !Array.isArray(res.devices) ||
+      !Array.isArray(res.scenes) ||
+      !Array.isArray(res.events) ||
+      !['real', 'mock'].includes(res.mode) ||
+      !res.devices.every(
+        d =>
+          d &&
+          typeof d.name === 'string' &&
+          typeof d.entity_id === 'string' &&
+          Object.prototype.hasOwnProperty.call(types, d.domain) &&
+          d.attributes &&
+          Array.isArray(d.capabilities) &&
+          d.capabilities.every(op => Object.prototype.hasOwnProperty.call(verbs, op)),
+      ) ||
+      !res.scenes.every(
+        s => s && typeof s.id === 'string' && typeof s.name === 'string' && Array.isArray(s.actions),
+      )
+    )
+      throw Error('中枢版本不兼容');
+    return res;
+  }
+  async function sync(silent = false) {
+    if (!link) {
+      render();
+      if (!silent) toast('体验家庭已刷新');
+      return;
+    }
+    const seq = ++serial;
+    try {
+      const next = await readHome(link);
+      if (seq !== serial) return;
+      const changed = JSON.stringify(data) !== JSON.stringify(next);
+      const redraw = offline || changed;
+      if (changed) active = '';
+      data = next;
+      offline = false;
+      lastError = '';
+      if (redraw || !silent) render();
+      if (!silent) toast('设备已同步');
+    } catch (e) {
+      if (seq !== serial) return;
+      lastError = e.message;
+      offline = true;
+      render();
+      if (!silent) toast(lastError, true);
+    }
+  }
+  function connection() {
+    dialog(
+      '连接 AllLink 中枢',
+      `<form id="pair" class="stack">
+    <label><span>中枢地址</span><input name="url" type="url" placeholder="http://192.168.1.10:8000" required value="${escape(link?.url || (hostedByHub ? location.origin : ''))}"></label>
+    <label><span>配对密钥</span><input name="key" type="password" autocomplete="off" required minlength="16" placeholder="中枢的 HUB_TOKEN"></label>
+    <label class="row"><input name="remember" type="checkbox">在这台私人设备记住密钥</label>
+    <p class="sub">在中枢的 .alllink/hub-token 中查看自动生成的密钥。HTTP 仅限可信局域网使用，记住后密钥将保存在本机应用数据中。</p>
+    <button type="submit" class="primary">连接并同步</button>
+    ${link ? button('断开并返回体验家庭', 'disconnect', 'neutral') : ''}
+    </form>`,
+    );
+  }
+  async function pair(form) {
+    const input = new FormData(form);
+    const parsed = new URL(input.get('url'));
+    if (
+      !['http:', 'https:'].includes(parsed.protocol) ||
+      parsed.username ||
+      parsed.password ||
+      parsed.pathname !== '/' ||
+      parsed.search ||
+      parsed.hash
+    )
+      throw Error('请填写完整的 HTTP 或 HTTPS 中枢根地址');
+    const target = { url: parsed.origin, key: input.get('key').trim() };
+    const home = await readHome(target);
+    if (!form.isConnected) return;
+    ++serial;
+    link = target;
+    write('link', input.has('remember') ? link : null);
+    data = home;
+    offline = false;
+    resetPage();
+    toast(data.mode === 'real' ? '已连接真实家庭' : '已连接模拟中枢');
+  }
+  function resetPage() {
+    pods = [];
+    computers = [];
+    messages = [];
+    lastError = '';
+    preview = null;
+    active = '';
+    room = '';
+    page = 'home';
+    close();
+    render();
+  }
+  function deviceState(d) {
+    const a = d.attributes;
+    if (broken(d)) return '暂不可用';
+    if (d.domain === 'scene') return '点击运行';
+    if (d.domain === 'sensor') return d.state + (a.unit_of_measurement || '');
+    if (d.domain === 'binary_sensor')
+      return ['window', 'opening'].includes(a.device_class)
+        ? isOn(d)
+          ? '已打开'
+          : '已关闭'
+        : isOn(d)
+          ? '有人'
+          : '无人';
+    if (d.domain === 'cover')
+      return a.current_position != null
+        ? '开合 ' + a.current_position + '%'
+        : { open: '已拉开', opening: '打开中', closing: '关闭中', closed: '已合拢' }[d.state] || d.state;
+    if (d.domain === 'media_player')
+      return { idle: '空闲', playing: '播放中', paused: '暂停', off: '已关闭' }[d.state] || d.state;
+    if (!isOn(d)) return '已关闭';
+    if (d.domain === 'light' && a.brightness != null) return '亮度 ' + a.brightness + '%';
+    if (d.domain === 'climate')
+      return (
+        ({ cool: '制冷', heat: '制热', auto: '自动', dry: '除湿', fan_only: '送风' }[d.state] || '已开启') +
+        (a.temperature != null ? ' ' + a.temperature + '°' : '')
+      );
+    return '已开启';
+  }
+  function toggleAction(d) {
+    if (d.domain === 'scene') return 'turn_on';
+    if (d.domain === 'cover') return isOn(d) ? 'close_cover' : 'open_cover';
+    return isOn(d) ? 'turn_off' : 'turn_on';
+  }
+  function card(d) {
+    const [i, tone] = d.entity_id === 'switch.tv' ? ['tv', 'coral'] : types[d.domain] || ['radio', 'blue'];
+    const a = toggleAction(d),
+      canToggle = !broken(d) && d.capabilities.includes(a) && d.domain !== 'scene';
+    const enabled = isOn(d),
+      action = `role="switch" aria-checked="${enabled}" aria-label="${escape(d.name)}开关" ${offline ? 'disabled' : ''}`;
+    const deviceIcon =
+      d.domain === 'sensor' && d.attributes.device_class === 'temperature' ? 'thermometer' : i;
+    return `<article class="card ${enabled ? 'active' : ''}">
+    <div class="between">${symbol(deviceIcon, enabled || !known(d) ? tone : '')}
+      ${canToggle ? button('', 'toggle:' + d.entity_id, 'switch', action) : '<span class="tag">' + (broken(d) ? '离线' : known(d) ? '控制' : '只读') + '</span>'}
+    </div>
+    ${button(`<strong>${escape(d.name)}</strong><small>${escape(d.room)} · ${escape(deviceState(d))}</small>`, 'device:' + d.entity_id, 'devOpen')}
+  </article>`;
+  }
+  function hero() {
+    const now = new Date(),
+      h = now.getHours();
+    const date = now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' });
+    const greet = h < 6 ? '夜深了' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好';
+    const devices = data.devices.filter(d => d.domain !== 'scene');
+    const count = devices.filter(d => isOn(d) && known(d)).length;
+    return `<section class="hero">
+    <div class="heroArt" aria-hidden="true">${livingRoom}</div>
+    <div class="heroIntro"><span class="date">${date}</span><h2>${greet}</h2>
+    <div class="heroStats"><span class="stat">${icon('radio')}${devices.filter(d => !broken(d)).length} 台在线</span><span class="stat">${icon('power')}${count} 台开启</span></div>
+    ${button(icon('sparkles') + '问问管家' + icon('chevron-right'), 'go:assistant', 'ask')}</div>
+    </section>`;
+  }
+  function paintRoom() {
+    if (!$('#al-film')) return;
+    const values = data.devices.filter(d => d.room === '客厅');
+    const get = type => values.find(d => d.domain === type && !broken(d));
+    const curtain = get('cover'),
+      bulb = get('light'),
+      ac = get('climate'),
+      tv = values.find(d => d.entity_id === 'switch.tv' || d.domain === 'media_player');
+    const position = curtain ? (curtain.attributes.current_position ?? (isOn(curtain) ? 100 : 0)) : 100;
+    const shine = bulb && isOn(bulb) ? (bulb.attributes.brightness ?? 100) / 100 : 0;
+    const opacity = {
+      film: tv && isOn(tv) ? 1 : 0,
+      cool: ac && isOn(ac) ? 1 : 0,
+      glow: Math.sqrt(shine),
+      sun: position / 100,
+      dusk: (1 - position / 100) * (0.71 - 0.47 * shine),
+    };
+    for (const [key, val] of Object.entries(opacity)) $('#al-' + key).setAttribute('opacity', String(val));
+    $('#al-curtainleft').setAttribute('transform', `translate(${-1.2 * position} 0)`);
+    $('#al-curtainright').setAttribute('transform', `translate(${1.2 * position} 0)`);
+  }
+  function quick(s, i) {
+    return button(
+      symbol(s.icon, colors[i % colors.length]) + escape(s.name) + icon('play'),
+      'run:' + s.id,
+      'scene' + (active === s.id ? ' running' : ''),
+      offline ? 'disabled' : '',
+    );
+  }
+  function home() {
+    const rooms = [...new Set(data.devices.map(d => d.room))];
+    if (!rooms.includes(room)) room = '';
+    const list = data.devices.filter(d => !room || d.room === room);
+    return (
+      hero() +
+      `<div class="sectionTitle"><h2>快捷场景</h2>${button('管理场景' + icon('chevron-right'), 'go:scenes', 'link')}</div>
+    ${data.scenes.length ? '<div class="sceneGrid">' + data.scenes.slice(0, 4).map(quick).join('') + '</div>' : button(icon('plus') + '创建第一个场景', 'create', 'neutral full')}
+    <div class="sectionTitle"><h2>我的设备 <small>${list.length}</small></h2>${button(icon('refresh-cw') + '刷新', 'refresh', 'link')}</div>
+    <div class="tabs">${['', ...rooms].map(r => button(escape(r || '全部'), 'filter:' + r, r === room ? 'selected' : '')).join('')}</div>
+    ${list.length ? '<div class="grid">' + list.map(card).join('') + '</div>' : noDevice('暂无可用设备，检查中枢的接入配置后刷新')}`
+    );
+  }
+  function setLocal(cmd) {
+    const d = find(cmd.entity_id),
+      a = d?.attributes;
+    if (!d || !d.capabilities.includes(cmd.action)) throw Error('设备不支持');
+    const v = cmd.value;
+    switch (cmd.action) {
+      case 'turn_on':
+        d.state = a.hvac_mode || 'on';
+        if (a.brightness === 0) a.brightness = 80;
+        break;
+      case 'turn_off':
+        d.state = 'off';
+        break;
+      case 'set_position':
+      case 'open_cover':
+      case 'close_cover':
+        a.current_position = cmd.action === 'open_cover' ? 100 : cmd.action === 'close_cover' ? 0 : v;
+        d.state = a.current_position ? 'open' : 'closed';
+        break;
+      case 'set_temperature':
+        a.temperature = v;
+        d.state = 'cool';
+        break;
+      case 'set_brightness':
+        a.brightness = v;
+        d.state = v ? 'on' : 'off';
+        break;
+    }
+  }
+  function valueLabel(a) {
+    return a.value == null ? '' : a.value + (a.action === 'set_temperature' ? '°' : '%');
+  }
+  function describe(a) {
+    return (find(a.entity_id)?.name || a.entity_id) + ' · ' + verbs[a.action] + valueLabel(a);
+  }
+  async function send(cmd) {
+    if (link) {
+      if (offline) throw Error('请先恢复连接');
+      await api('smart-home/command', cmd);
+      await sync(true);
+    } else {
+      setLocal(cmd);
+      record(describe(cmd));
+    }
+    active = '';
+    render();
+    toast(
+      offline ? '请求已发出，状态刷新失败' : data.mode === 'real' ? '已下发，等待设备反馈' : describe(cmd),
+      offline,
+    );
+  }
+  function rangeSpec(d, a, v = null) {
+    const temp = a === 'set_temperature',
+      attr = d.attributes;
+    const value =
+      v ??
+      (temp
+        ? (attr.temperature ?? 25)
+        : a === 'set_position'
+          ? (attr.current_position ?? 50)
+          : (attr.brightness ?? 80));
+    const min = temp ? Math.ceil(attr.min_temp ?? 16) : 0,
+      max = temp ? Math.floor(attr.max_temp ?? 30) : 100;
+    return { min, max, value: Math.max(min, Math.min(max, value)), unit: temp ? '°' : '%' };
+  }
+  function slider(d, op, value) {
+    const s = rangeSpec(d, op, value);
+    return `<label class="roomier"><span class="fieldTitle">${verbs[op]}<output>${s.value}${s.unit}</output></span>
+    <input type="range" aria-label="${verbs[op]}" data-unit="${s.unit}" data-for="${escape(d.entity_id)}" data-op="${escape(op)}" min="${s.min}" max="${s.max}" value="${s.value}"></label>`;
+  }
+  function device(id) {
+    const d = find(id);
+    if (!d) throw Error('设备已移除');
+    const can = !offline && !broken(d),
+      [i, c] = types[d.domain] || [];
+    const direct = d.capabilities.filter(a => !a.startsWith('set_'));
+    dialog(
+      d.name,
+      `<div class="stack">
+    <div class="row">${symbol(i, c)}<div><h3>${escape(deviceState(d))}</h3><p class="small">${escape(d.entity_id)}</p></div></div>
+    ${can && direct.length ? `<div class="row wrap">${direct.map(a => button(d.domain === 'scene' ? '执行场景' : verbs[a], 'direct:' + a, 'neutral grow')).join('')}</div>` : ''}
+    ${
+      can
+        ? d.capabilities
+            .filter(a => a.startsWith('set_'))
+            .map(a => slider(d, a) + button('应用' + verbs[a], 'range:' + a, 'primary'))
+            .join('')
+        : ''
+    }
+    <label><span>所在房间</span><input id="room" maxlength="24" value="${escape(d.room)}"></label>
+    ${button('保存房间', 'saveRoom', 'neutral full', offline ? 'disabled' : '')}
+    </div>`,
+    );
+    $('#sheet').dataset.device = id;
+  }
+
+  function sceneList() {
+    return (
+      `<div class="sectionTitle"><p class="sub">${link ? '每日定时由中枢执行 · ' + escape(data.timezone || '本地时区') : '体验家庭可手动执行，连接中枢后支持每日定时。'}</p>
+    ${button(icon('plus') + '新建', 'create', 'link', offline ? 'disabled' : '')}</div>` +
+      (data.scenes
+        .map(
+          (s, i) => `<div class="panel">
+      <div class="row">${symbol(s.icon, colors[i % colors.length])}
+      <div class="grow"><h3>${escape(s.name)}</h3><small>${s.actions.length} 项操作 · ${s.time ? '每天 ' + escape(s.time) : '手动执行'}</small></div>
+      ${round('pencil', 'edit:' + s.id, '编辑' + escape(s.name))}${button(icon('play') + '执行', 'run:' + s.id, 'primary', offline ? 'disabled' : '')}</div>
+      <div class="row wrap">${s.actions.map(a => `<span class="tag">${escape(describe(a))}</span>`).join('')}</div></div>`,
+        )
+        .join('') || noDevice('创建场景后，可一键控制多台设备'))
+    );
+  }
+  function sceneEditor() {
+    const marks = [
+      'house',
+      'moon',
+      'sun',
+      'clapperboard',
+      'door-open',
+      'coffee',
+      'book-open',
+      'music-2',
+      'layers-3',
+    ];
+    const available = data.devices.filter(known);
+    dialog(
+      draft.id ? '编辑场景' : '新建场景',
+      `<form id="editor" class="stack">
+    <label><span>场景名称</span><input name="sceneName" maxlength="32" placeholder="例如，起床" required value="${escape(draft.name)}"></label>
+    <div class="row wrap">${marks.map(m => button(icon(m), 'mark:' + m, 'round ' + (draft.icon === m ? 'mint' : ''), `aria-label="图标 ${m}" aria-pressed="${draft.icon === m}"`)).join('')}</div>
+    ${link ? `<label><span>每天执行时间（可留空 · 中枢时间）</span><input type="time" name="time" value="${escape(draft.time)}"></label>` : ''}
+    <h3>设备动作</h3>
+    <div>${
+      available
+        .map(d => {
+          const a = draft.actions.find(a => a.entity_id === d.entity_id);
+          return `<div class="detail">
+        <div class="between"><label class="grow">${escape(d.name)}<br><small>${escape(d.room)}</small></label>
+        <select class="grow" data-command="${escape(d.entity_id)}" aria-label="${escape(d.name)}操作"><option value="">不改变</option>
+          ${d.capabilities.map(op => `<option value="${escape(op)}" ${op === a?.action ? 'selected' : ''}>${verbs[op]}</option>`).join('')}</select></div>
+        <div class="control">${a?.action?.startsWith('set_') ? slider(d, a.action, a.value) : ''}</div></div>`;
+        })
+        .join('') || noDevice('暂无可操作设备')
+    }</div>
+    ${draft.actions.some(a => !find(a.entity_id)) ? '<p class="error">部分设备已移除，保存后将忽略这些动作。</p>' : ''}
+    <button type="submit" class="primary" ${offline ? 'disabled' : ''}>保存场景</button>
+    ${draft.id ? button('删除场景', 'delete', 'danger', offline ? 'disabled' : '') : ''}
+    </form>`,
+    );
+  }
+  async function saveScene(form) {
+    const values = new FormData(form);
+    const name = values.get('sceneName').trim();
+    const actions = $$('#editor select')
+      .filter(el => el.value)
+      .map(el => {
+        const cmd = { entity_id: el.dataset.command, action: el.value };
+        const input = el.closest('.detail').querySelector('input');
+        if (input) cmd.value = Number(input.value);
+        return cmd;
+      });
+    if (!name || !actions.length) throw Error('请填写名称并选择设备动作');
+    if (actions.length > 32) throw Error('单个场景最多支持 32 项操作');
+    const s = { name, icon: draft.icon, time: values.get('time') || '', actions };
+    if (link) {
+      const existing = !!draft.id;
+      await api('v1/scenes' + (existing ? '/' + draft.id : ''), s, existing ? 'PUT' : 'POST');
+      await sync(true);
+    } else {
+      if (draft.id) Object.assign(sceneBy(draft.id), s);
+      else data.scenes.push({ id: 's' + Date.now(), ...s });
+      record('保存场景 · ' + name);
+    }
+    close();
+    render();
+    toast('场景已保存');
+  }
+  async function run(id) {
+    const s = sceneBy(id);
+    if (!s || offline) throw Error('暂时无法执行');
+    if (link) {
+      const result = await api('v1/scenes/' + id + '/run', {});
+      await sync(true);
+      if (!result.ok) {
+        active = '';
+        render();
+        throw Error(result.message);
+      }
+    } else {
+      s.actions.forEach(setLocal);
+      record('执行场景 · ' + s.name);
+    }
+    active = id;
+    render();
+    toast(s.name + (data.mode === 'real' ? ' · 已下发' : ' · 已执行'));
+  }
+  function assistant() {
+    const samples = [
+      ...data.scenes.slice(0, 2).map(s => s.name),
+      ...data.devices
+        .filter(d => d.capabilities.includes('turn_off'))
+        .slice(0, 2)
+        .map(d => '关闭' + d.name),
+    ];
+    return (
+      `<div class="panel stack"><div class="row">${symbol('sparkles', 'mint')}<div><h3>今天想做什么？</h3>
+    <p class="sub">${data.llm ? '可使用中枢大模型，也可直接匹配本地设备与场景。' : '本地指令 · 输入场景名或设备名与操作，确认后执行。'}</p></div></div>
+    <div class="row wrap">${samples.map(t => button(escape(t), 'prompt:' + t, 'tag')).join('')}</div>
+    <form id="chat" class="stack"><input type="text" name="q" aria-label="指令" required maxlength="300" placeholder="例如，打开客厅主灯">
+    ${data.llm ? '<label class="row"><input type="checkbox" name="llm">交给中枢大模型处理（允许控制已连接设备）</label>' : ''}
+    <div class="row">${location.protocol.startsWith('http') && window.isSecureContext && (window.SpeechRecognition || window.webkitSpeechRecognition) ? round('mic', 'dictate', '语音输入') : ''}<button class="primary grow" ${offline ? 'disabled' : ''}>${icon('sparkles')}解析指令</button></div>
+    </form></div>` +
+      messages
+        .map(m => `<div class="panel stack"><small>${escape(m.q)}</small><p>${escape(m.a)}</p></div>`)
+        .join('')
+    );
+  }
+  function parse(q, model) {
+    const value = q.trim();
+    if (!value) throw Error('请输入指令');
+    if (model && link && data.llm) {
+      preview = { q: value, llm: true };
+      confirmBox(
+        '交给中枢大模型？',
+        value + '。中枢将向已配置的模型发送指令和设备信息，模型可直接操作已连接的电脑、音箱和家电。',
+        'confirm',
+      );
+      return;
+    }
+    const scenes = data.scenes.filter(s => s.name === value.replace(/^(执行|启动|切换到)/, ''));
+    if (scenes.length > 1) throw Error('多个场景同名，请在场景页选择');
+    const s = scenes[0];
+    if (s) {
+      preview = { q: value, id: s.id };
+      confirmBox(s.name, s.actions.map(describe).join('，'), 'confirm');
+      return;
+    }
+    const matched = data.devices.filter(d => value.includes(d.name) && known(d));
+    const d = matched[0];
+    const simple = value.replace(/^(帮我|请)/, '');
+    const command = simple.replace(d?.name || '', '');
+    const number = command.match(/-?\d+(?:\.\d+)?/);
+    const set = { light: 'set_brightness', climate: 'set_temperature', cover: 'set_position' }[d?.domain];
+    let op = '';
+    if (matched.length === 1 && !/(不要|别|不|然后|同时|再|并|和|及|、|，|分钟|小时)/.test(value)) {
+      if (number && set) op = set;
+      else if (/关|合拢/.test(command)) op = d.domain === 'cover' ? 'close_cover' : 'turn_off';
+      else if (/开|拉开/.test(command)) op = d.domain === 'cover' ? 'open_cover' : 'turn_on';
+    }
+    if (!op || !d.capabilities.includes(op)) throw Error('请用完整设备名下达单条指令，或直接输入场景名');
+    const cmd = { entity_id: d.entity_id, action: op };
+    if (number && set === op) {
+      cmd.value = Number(number[0]);
+      const { min, max } = rangeSpec(d, set);
+      if (cmd.value < min || cmd.value > max) throw Error('有效范围 ' + min + '–' + max);
+    }
+    preview = { q: value, cmd };
+    confirmBox('确认设备操作', describe(cmd), 'confirm');
+  }
+  async function confirmCommand() {
+    const p = preview;
+    preview = null;
+    close();
+    let a;
+    if (p.llm) {
+      a = (await api('chat', { message: p.q, source: 'alllink' })).reply;
+      await sync(true);
+    } else if (p.id) {
+      await run(p.id);
+      a = sceneBy(p.id).name;
+    } else {
+      await send(p.cmd);
+      a = describe(p.cmd);
+    }
+    messages.unshift({ q: p.q, a });
+    messages = messages.slice(0, 15);
+    render();
+  }
+  function historyPage() {
+    return (
+      `<p class="sub roomier">最近 100 条家庭操作</p><div class="panel roomier">` +
+      (data.events
+        .map(
+          e =>
+            `<div class="row">${symbol(e.ok ? 'check' : 'circle-alert', e.ok ? 'mint' : 'coral')}<div class="grow">${escape(e.message)}<div class="small">${escape(new Date(e.at).toLocaleString('zh-CN'))}</div></div></div>`,
+        )
+        .join('') || noDevice('操作设备或执行场景后，记录会显示在这里')) +
+      '</div>'
+    );
+  }
+  function settingsPage() {
+    const name = !link
+      ? '本机体验家庭'
+      : offline
+        ? '连接中断'
+        : data.mode === 'real'
+          ? '真实家庭'
+          : '模拟中枢';
+    return `<div class="panel">
+    <div class="row">${symbol('router')}<div class="grow"><h3>${name}</h3><div class="sub">${link ? escape(link.url) : '模拟数据仅保存在当前设备，不会控制真实家电。'}</div></div>
+    ${button(link ? '重新配对' : '连接中枢', 'connect', 'primary')}</div>
+    ${link ? `<div class="row">${button('刷新', 'refresh', 'neutral grow')}${button('断开连接', 'disconnect', 'neutral grow')}</div>` : ''}
+    </div>
+    ${
+      link && !offline
+        ? `<div class="sectionTitle"><h2>音箱和电脑</h2>${button(icon('refresh-cw') + '查找设备', 'scan', 'link')}</div>
+    <div class="panel stack"><p class="sub">这些操作通过中枢控制真实设备，即使家电处于模拟模式。</p>
+    ${pods.map((p, i) => `<div class="row">${symbol('speaker', 'blue')}<div class="grow"><h3>${escape(p.name)}</h3><small>${escape(p.model)}</small></div>${button('控制', 'pod:' + i)}</div>`).join('')}
+    ${computers.map((p, i) => `<div class="row">${symbol('monitor', 'purple')}<div class="grow"><h3>${escape(p.name)}</h3><small>${escape(p.os_type)}</small></div>${button('控制', 'pc:' + i)}</div>`).join('')}
+    </div>`
+        : ''
+    }
+    <div class="sectionTitle"><h2>关于 AllLink</h2></div>
+    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.0 · 首版预览</small></div>
+    <p class="sub">体验家庭演示客厅、卧室与书房。连接中枢后，以 Home Assistant 实际提供的设备能力为准。定时任务需要中枢保持运行。</p>
+    ${link ? '' : button('恢复初始体验家庭', 'reset', 'neutral')}
+    </div>`;
+  }
+  function render() {
+    $('#nav').innerHTML = Object.entries(pages)
+      .map(([id, [name, i]]) =>
+        button(icon(i) + name, 'go:' + id, '', id === page ? 'aria-current="page"' : ''),
+      )
+      .join('');
+    const status = !link ? '体验家庭' : offline ? '连接中断' : data.mode === 'mock' ? '模拟中枢' : '中枢在线';
+    $('#railBottom').innerHTML = button(
+      `<span class="box">${icon('router')}</span><span><strong>${status}</strong>${link ? '管理连接' : '连接中枢'}</span>`,
+      'connect',
+      '',
+    );
+    $('#top').innerHTML = `<h1><img src="${$('.word img').getAttribute('src')}" alt="">${pages[page][0]}</h1>
+    <div class="badges">${button(status, 'connect', 'chip ' + (offline ? 'bad' : !link || data.mode === 'mock' ? 'test' : ''))}${round('history', 'go:activity', '查看动态')}</div>`;
+    const fail =
+      offline && page !== 'settings'
+        ? `<div class="panel error stack"><h3>中枢未连接</h3><p>${escape(lastError || '正在尝试连接…')}</p><div class="row">${button('重试', 'refresh', 'primary')}${button('连接设置', 'connect')}</div></div>`
+        : '';
+    const target = { home, scenes: sceneList, activity: historyPage, assistant, settings: settingsPage }[
+      page
+    ];
+    $('#view').innerHTML = fail || (data || page === 'settings' ? target() : '');
+    paintRoom();
+  }
+  async function scan() {
+    const results = await Promise.allSettled([api('computers'), api('homepod/discover')]);
+    computers = results[0].value?.devices || [];
+    pods = results[1].value?.devices || [];
+    render();
+    toast(
+      results.some(r => r.status === 'rejected')
+        ? '部分设备扫描失败'
+        : '找到 ' + (pods.length + computers.length) + ' 台设备',
+    );
+  }
+  const pcOps = {
+    lock_screen: '锁屏',
+    mute: '静音',
+    unmute: '取消静音',
+    shutdown_timer: '30 分钟后关机',
+    cancel_shutdown: '取消定时关机',
+  };
+  function media(kind, i) {
+    if (kind === 'pc') {
+      const pc = computers[i];
+      dialog(
+        pc.name,
+        `<div class="stack">${Object.entries(pcOps)
+          .map(([op, label]) => button(label, 'pcAsk:' + i + ':' + op))
+          .join('')}</div>`,
+      );
+    } else {
+      dialog(
+        pods[i].name,
+        `<div class="stack">${button('播放 / 暂停', 'hp:' + i + ':toggle')}
+    <label><span>音量 0–100</span><input type="number" value="30" min="0" max="100" id="volume"></label>${button('应用音量', 'hp:' + i + ':volume')}
+    <input type="text" maxlength="500" id="speak" placeholder="输入要播报的文字" aria-label="播报内容"><small>语音合成会把文本发送至 Edge TTS 服务。</small>${button('语音播报', 'hp:' + i + ':tts', 'primary')}</div>`,
+      );
+    }
+  }
+  async function execute(action) {
+    const [op, ...args] = action.split(':'),
+      arg = args.join(':'),
+      [idx, sub] = args;
+    const id = $('#sheet').dataset.device;
+    switch (op) {
+      case 'close':
+        close();
+        break;
+      case 'go':
+        page = arg;
+        render();
+        window.scrollTo(0, 0);
+        break;
+      case 'connect':
+        connection();
+        break;
+      case 'disconnect':
+        ++serial;
+        link = null;
+        offline = false;
+        write('link', null);
+        data = read('demo', fresh());
+        resetPage();
+        break;
+      case 'refresh':
+        await sync();
+        break;
+      case 'filter':
+        room = arg;
+        render();
+        $('.tabs .selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        break;
+      case 'device':
+        device(arg);
+        break;
+      case 'toggle':
+        await send({ entity_id: arg, action: toggleAction(find(arg)) });
+        break;
+      case 'direct':
+      case 'range': {
+        const cmd = { entity_id: id, action: arg };
+        if (op === 'range') cmd.value = Number($('#sheet input[type=range]').value);
+        await send(cmd);
+        close();
+        break;
+      }
+      case 'saveRoom': {
+        const next = $('#room').value.trim() || '未分配';
+        if (link) {
+          await api('v1/room', { entity_id: id, room: next }, 'PUT');
+          await sync(true);
+        } else {
+          find(id).room = next;
+          record(find(id).name + ' · 移至' + next);
+        }
+        room = '';
+        close();
+        render();
+        toast('房间已保存');
+        break;
+      }
+      case 'run':
+        await run(arg);
+        break;
+      case 'create':
+        draft = { name: '', icon: 'layers-3', time: '', actions: [] };
+        sceneEditor();
+        break;
+      case 'edit':
+        draft = copy(sceneBy(arg));
+        sceneEditor();
+        break;
+      case 'mark':
+        draft.icon = arg;
+        $$('#editor [aria-pressed]').forEach(b => {
+          const on = b.dataset.do === action;
+          b.setAttribute('aria-pressed', String(on));
+          b.classList.toggle('mint', on);
+        });
+        break;
+      case 'delete':
+        confirmBox('删除场景？', draft.name + ' 及其每日定时将被移除。', 'remove', '确认删除');
+        break;
+      case 'remove':
+        if (link) {
+          await api('v1/scenes/' + draft.id, null, 'DELETE');
+          await sync(true);
+        } else {
+          data.scenes = data.scenes.filter(s => s.id !== draft.id);
+          record('删除场景 · ' + draft.name);
+        }
+        close();
+        render();
+        break;
+      case 'reset':
+        confirmBox('恢复初始状态？', '体验设备、房间、场景和本地操作记录将重置。', 'resetNow', '恢复');
+        break;
+      case 'resetNow':
+        data = fresh();
+        write('demo', data);
+        resetPage();
+        break;
+      case 'prompt':
+        $('#chat input').value = arg;
+        parse(arg, false);
+        break;
+      case 'confirm':
+        await confirmCommand();
+        break;
+      case 'dictate': {
+        const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const rec = new Speech();
+        rec.lang = 'zh-CN';
+        rec.onresult = e => {
+          if ($('#chat input')) $('#chat input').value = e.results[0][0].transcript;
+        };
+        rec.onerror = () => toast('语音不可用，请使用输入法语音输入', true);
+        rec.start();
+        toast('请说出指令');
+        break;
+      }
+      case 'scan':
+        toast('正在扫描中枢所在网络');
+        await scan();
+        break;
+      case 'pod':
+      case 'pc':
+        media(op, idx);
+        break;
+      case 'pcAsk':
+        confirmBox('确认控制真实电脑', computers[idx].name + ' · ' + pcOps[sub], 'pcNow:' + arg);
+        break;
+      case 'pcNow': {
+        const result = await api('computers/command', {
+          target_device: computers[idx].device_id,
+          action: sub,
+          minutes: 30,
+        });
+        toast(result.message, !result.ok);
+        close();
+        break;
+      }
+      case 'hp': {
+        const payload = { device_name: pods[idx].name };
+        if (sub === 'volume') payload.level = Number($('#volume').value);
+        if (sub === 'tts') payload.text = $('#speak').value.trim();
+        if (sub === 'toggle') payload.action = 'toggle';
+        const result = await api('homepod/' + (sub === 'toggle' ? 'playback' : sub), payload);
+        toast(result.message, !result.ok);
+        break;
+      }
+    }
+  }
+  async function guard(work) {
+    if (busy) return;
+    busy = true;
+    serial++;
+    document.body.setAttribute('aria-busy', 'true');
+    try {
+      await work();
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      busy = false;
+      document.body.removeAttribute('aria-busy');
+    }
+  }
+  document.addEventListener('click', e => {
+    if (e.target === $('#overlay') && !busy) {
+      close();
+      return;
+    }
+    const b = e.target.closest('[data-do]');
+    if (b) guard(() => execute(b.dataset.do));
+  });
+  document.addEventListener('keydown', e => {
+    if ($('#overlay').hidden) return;
+    if (e.key === 'Escape' && !busy) close();
+    if (e.key === 'Tab') {
+      const focusable = $$('#sheet button:not(:disabled), #sheet input, #sheet select');
+      const first = focusable[0],
+        last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        last.focus();
+        e.preventDefault();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        first.focus();
+        e.preventDefault();
+      }
+    }
+  });
+  document.addEventListener('input', e => {
+    if (e.target.type === 'range')
+      e.target.closest('label').querySelector('output').textContent = e.target.value + e.target.dataset.unit;
+  });
+  document.addEventListener('change', e => {
+    if (e.target.dataset.command) {
+      const el = e.target;
+      el.closest('.detail').querySelector('.control').innerHTML = el.value.startsWith('set_')
+        ? slider(find(el.dataset.command), el.value)
+        : '';
+    }
+  });
+  document.addEventListener('submit', e => {
+    e.preventDefault();
+    const f = e.target;
+    if (f.id === 'pair') guard(() => pair(f));
+    if (f.id === 'editor') guard(() => saveScene(f));
+    if (f.id === 'chat') guard(() => parse(f.elements.q.value, f.elements.llm?.checked));
+  });
+  window.allLinkBack = () => {
+    if (!$('#overlay').hidden) {
+      if (!busy) close();
+      return true;
+    }
+    if (page !== 'home') {
+      page = 'home';
+      render();
+      return true;
+    }
+    return false;
+  };
+  render();
+  if (link) sync(true);
+  if (hostedByHub && location.pathname === '/' && window.isSecureContext && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => console.info('当前浏览器未启用离线缓存'));
+  }
+  setInterval(() => {
+    if (link && !busy && !document.hidden && $('#overlay').hidden && page !== 'assistant') sync(true);
+  }, 20000);
+})();
