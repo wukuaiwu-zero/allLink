@@ -19,6 +19,7 @@ COPY requirements.txt .
 RUN pip install --upgrade pip && pip install -r requirements.txt
 
 COPY core/ ./core/
+COPY scripts/ha_setup.py ./scripts/ha_setup.py
 COPY static/ ./static/
 
 EXPOSE 8000

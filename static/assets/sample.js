@@ -7,12 +7,19 @@ const sampleHome = {
       "state": "on",
       "room": "客厅",
       "attributes": {
-        "brightness": 80
+        "brightness": 80,
+        "supported_color_modes": [
+          "color_temp"
+        ],
+        "min_color_temp_kelvin": 2700,
+        "max_color_temp_kelvin": 6500,
+        "color_temp_kelvin": 4000
       },
       "capabilities": [
         "turn_on",
         "turn_off",
-        "set_brightness"
+        "set_brightness",
+        "set_color_temp"
       ]
     },
     {
@@ -42,11 +49,24 @@ const sampleHome = {
       "attributes": {
         "temperature": 26,
         "current_temperature": 24,
-        "hvac_mode": "cool"
+        "hvac_mode": "cool",
+        "hvac_modes": [
+          "cool",
+          "heat",
+          "auto",
+          "dry",
+          "fan_only",
+          "off"
+        ],
+        "min_temp": 16,
+        "max_temp": 30,
+        "target_temp_step": 0.5,
+        "unit_of_measurement": "°C"
       },
       "capabilities": [
         "turn_on",
         "turn_off",
+        "set_hvac_mode",
         "set_temperature"
       ]
     },
@@ -108,11 +128,19 @@ const sampleHome = {
       "room": "卧室",
       "attributes": {
         "temperature": 25,
-        "hvac_mode": "cool"
+        "hvac_mode": "cool",
+        "hvac_modes": [
+          "cool",
+          "dry",
+          "fan_only",
+          "off"
+        ],
+        "unit_of_measurement": "°C"
       },
       "capabilities": [
         "turn_on",
         "turn_off",
+        "set_hvac_mode",
         "set_temperature"
       ]
     },

@@ -33,13 +33,18 @@ class ComputerCommandRequest(BaseModel):
 
 class SmartDeviceCommandRequest(BaseModel):
     entity_id: str = Field(
-        ..., description="如 light.living_room_main / climate.bedroom_ac"
+        ...,
+        min_length=1,
+        max_length=255,
+        description="如 light.living_room_main / climate.bedroom_ac",
     )
     action: Literal[
         "turn_on",
         "turn_off",
         "set_brightness",
         "set_temperature",
+        "set_hvac_mode",
+        "set_color_temp",
         "set_position",
         "open_cover",
         "close_cover",

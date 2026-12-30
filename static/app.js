@@ -76,8 +76,20 @@
     sensor: ['droplet', 'blue'],
     scene: ['layers-3', 'purple'],
     media_player: ['speaker', 'blue'],
+    lock: ['lock-keyhole', 'purple'],
+  };
+  const modes = {
+    cool: '制冷',
+    heat: '制热',
+    dry: '除湿',
+    fan_only: '送风',
+    auto: '自动',
+    heat_cool: '冷热自动',
+    off: '关闭',
   };
   const verbs = {
+    set_hvac_mode: '模式',
+    set_color_temp: '色温',
     turn_on: '打开',
     turn_off: '关闭',
     set_brightness: '亮度',
@@ -90,8 +102,24 @@
   const colors = ['mint', 'purple', 'blue', 'gold', 'coral'];
   const noDevice = msg => `<div class="empty">${icon('scan-line')}${escape(msg)}</div>`;
   const fresh = () => copy(sampleHome);
+  function localHome() {
+    const home = read('demo', null);
+    if (!home) return fresh();
+    for (const d of home.devices) {
+      const current = sampleHome.devices.find(x => x.entity_id === d.entity_id);
+      if (!current || (d.domain !== 'climate' && d.domain !== 'light')) continue;
+      if (
+        (d.domain === 'climate' && !d.attributes.hvac_modes) ||
+        (current.attributes.supported_color_modes && !d.attributes.supported_color_modes)
+      ) {
+        d.attributes = { ...current.attributes, ...d.attributes };
+        d.capabilities = [...current.capabilities];
+      }
+    }
+    return home;
+  }
   let link = read('link', null),
-    data = link ? null : read('demo', fresh());
+    data = link ? null : localHome();
   let page = 'home',
     room = '',
     active = '',
@@ -121,6 +149,7 @@
   }
   function dialog(title, html) {
     const opening = $('#overlay').hidden;
+    $('#snack').hidden = true;
     if (opening) lastFocus = document.activeElement;
     $('#sheet').innerHTML =
       `<div class="between"><h2 id="dialogTitle">${escape(title)}</h2>${round('x', 'close', '关闭面板')}</div>${html}`;
@@ -263,7 +292,9 @@
     data = home;
     offline = false;
     resetPage();
-    toast(data.mode === 'real' ? '已连接真实家庭' : '已连接模拟中枢');
+    toast(
+      data.mode === 'real' ? (data.read_only ? '已连接 · 只读' : '已连接 Home Assistant') : '已连接模拟中枢',
+    );
   }
   function resetPage() {
     pods = [];
@@ -280,16 +311,29 @@
   function deviceState(d) {
     const a = d.attributes;
     if (broken(d)) return '暂不可用';
-    if (d.domain === 'scene') return '点击运行';
+    if (d.domain === 'lock')
+      return (
+        {
+          locked: '已上锁',
+          unlocked: '未上锁',
+          locking: '上锁中',
+          unlocking: '解锁中',
+          jammed: '卡住',
+          open: '已打开',
+        }[d.state] || d.state
+      );
+    if (d.domain === 'scene') return known(d) ? '点击运行' : '只读';
     if (d.domain === 'sensor') return d.state + (a.unit_of_measurement || '');
     if (d.domain === 'binary_sensor')
-      return ['window', 'opening'].includes(a.device_class)
+      return ['window', 'opening', 'door'].includes(a.device_class)
         ? isOn(d)
           ? '已打开'
           : '已关闭'
         : isOn(d)
           ? '有人'
           : '无人';
+    if (d.domain === 'cover' && a.device_class === 'drying_rack')
+      return { open: '已升起', closed: '已降下', opening: '上升中', closing: '下降中' }[d.state] || d.state;
     if (d.domain === 'cover')
       return a.current_position != null
         ? '开合 ' + a.current_position + '%'
@@ -299,11 +343,13 @@
     if (!isOn(d)) return '已关闭';
     if (d.domain === 'light' && a.brightness != null) return '亮度 ' + a.brightness + '%';
     if (d.domain === 'climate')
-      return (
-        ({ cool: '制冷', heat: '制热', auto: '自动', dry: '除湿', fan_only: '送风' }[d.state] || '已开启') +
-        (a.temperature != null ? ' ' + a.temperature + '°' : '')
-      );
+      return (modes[d.state] || '已开启') + (a.temperature != null ? ' ' + a.temperature + '°' : '');
     return '已开启';
+  }
+  function operation(d, op) {
+    if (d?.attributes?.device_class === 'drying_rack')
+      return { open_cover: '上升', close_cover: '下降', set_position: '高度' }[op] || verbs[op];
+    return verbs[op];
   }
   function toggleAction(d) {
     if (d.domain === 'scene') return 'turn_on';
@@ -314,7 +360,11 @@
   function card(d, index) {
     const [i, tone] = types[d.domain] || ['radio', 'blue'];
     const a = toggleAction(d),
-      canToggle = !broken(d) && d.capabilities.includes(a) && d.domain !== 'scene';
+      canToggle =
+        !broken(d) &&
+        d.capabilities.includes(a) &&
+        d.domain !== 'scene' &&
+        d.attributes.device_class !== 'drying_rack';
     const enabled = isOn(d),
       action = `role="switch" aria-checked="${enabled}" aria-label="${escape(d.name)}开关" ${offline ? 'disabled' : ''}`;
     const deviceIcon =
@@ -382,7 +432,7 @@
     $('.interior').prepend(photo);
     photo.hidden = false;
     const values = data.devices.filter(d => d.room === '客厅' && !broken(d));
-    const curtain = values.find(d => d.domain === 'cover');
+    const curtain = values.find(d => d.domain === 'cover' && d.attributes.device_class !== 'drying_rack');
     const bulb = values.find(d => d.domain === 'light');
     const ac = values.find(d => d.domain === 'climate');
     const tv = values.find(d => d.entity_id === 'switch.tv' || d.domain === 'media_player');
@@ -402,7 +452,7 @@
         icon('play'),
       'run:' + s.id,
       'scene' + (active === s.id ? ' running' : ''),
-      offline ? 'disabled' : '',
+      offline || data.read_only ? 'disabled' : '',
     );
   }
   function home() {
@@ -439,7 +489,16 @@
         break;
       case 'set_temperature':
         a.temperature = v;
-        d.state = 'cool';
+        break;
+      case 'set_hvac_mode':
+        if (!a.hvac_modes.includes(v)) throw Error('设备不支持此模式');
+        d.state = v;
+        if (v !== 'off') a.hvac_mode = v;
+        break;
+      case 'set_color_temp':
+        a.color_temp_kelvin = v;
+        d.state = 'on';
+        if (a.brightness === 0) a.brightness = 80;
         break;
       case 'set_brightness':
         a.brightness = v;
@@ -448,15 +507,23 @@
     }
   }
   function valueLabel(a) {
-    return a.value == null ? '' : a.value + (a.action === 'set_temperature' ? '°' : '%');
+    if (a.value == null) return '';
+    if (a.action === 'set_hvac_mode') return modes[a.value] || a.value;
+    return a.value + (a.action === 'set_temperature' ? '°' : a.action === 'set_color_temp' ? ' K' : '%');
   }
   function describe(a) {
-    return (find(a.entity_id)?.name || a.entity_id) + ' · ' + verbs[a.action] + valueLabel(a);
+    return (
+      (find(a.entity_id)?.name || a.entity_id) +
+      ' · ' +
+      operation(find(a.entity_id), a.action) +
+      valueLabel(a)
+    );
   }
   async function send(cmd) {
+    let result;
     if (link) {
       if (offline) throw Error('请先恢复连接');
-      await api('smart-home/command', cmd);
+      result = await api('smart-home/command', cmd);
       await sync(true);
     } else {
       setLocal(cmd);
@@ -464,29 +531,56 @@
     }
     active = '';
     render();
-    toast(
-      offline ? '请求已发出，状态刷新失败' : data.mode === 'real' ? '已下发，等待设备反馈' : describe(cmd),
-      offline,
-    );
+    const message = data.mode === 'real' ? result?.message || '请核对设备状态' : describe(cmd);
+    toast(message + (offline ? ' · 刷新失败' : ''), offline || result?.ok === false);
+    return message;
   }
-  function rangeSpec(d, a, v = null) {
-    const temp = a === 'set_temperature',
-      attr = d.attributes;
-    const value =
-      v ??
-      (temp
-        ? (attr.temperature ?? 25)
-        : a === 'set_position'
-          ? (attr.current_position ?? 50)
-          : (attr.brightness ?? 80));
-    const min = temp ? Math.ceil(attr.min_temp ?? 16) : 0,
-      max = temp ? Math.floor(attr.max_temp ?? 30) : 100;
-    return { min, max, value: Math.max(min, Math.min(max, value)), unit: temp ? '°' : '%' };
+  function rangeSpec(d, op, v = null) {
+    const a = d.attributes;
+    let min = 0,
+      max = 100,
+      step = 1,
+      unit = '%',
+      value = a.brightness ?? 80;
+    if (op === 'set_temperature') {
+      min = a.min_temp ?? 16;
+      max = a.max_temp ?? 30;
+      step = a.target_temp_step ?? 1;
+      unit = '°';
+      value = a.temperature ?? 25;
+    } else if (op === 'set_position') value = a.current_position ?? 50;
+    else if (op === 'set_color_temp') {
+      min = a.min_color_temp_kelvin;
+      max = a.max_color_temp_kelvin;
+      unit = ' K';
+      value = a.color_temp_kelvin ?? 4000;
+    }
+    value = Math.max(min, Math.min(max, v ?? value));
+    value = Number(
+      (
+        min +
+        Math.min(Math.round((value - min) / step), Math.floor((max - min) / step + 1e-6)) * step
+      ).toFixed(4),
+    );
+    return { min, max, step, value, unit };
+  }
+  function controlValue(input) {
+    return input.dataset.op === 'set_hvac_mode' ? input.value : Number(input.value);
   }
   function slider(d, op, value) {
+    if (op === 'set_hvac_mode') {
+      const selected = value ?? d.state;
+      return `<label><span>运行模式</span><select data-op="set_hvac_mode" aria-label="空调模式">${(
+        d.attributes.hvac_modes || []
+      )
+        .filter(m => Object.prototype.hasOwnProperty.call(modes, m))
+        .map(m => `<option value="${escape(m)}" ${m === selected ? 'selected' : ''}>${modes[m]}</option>`)
+        .join('')}</select></label>`;
+    }
     const s = rangeSpec(d, op, value);
-    return `<label class="roomier"><span class="fieldTitle">${verbs[op]}<output>${s.value}${s.unit}</output></span>
-    <input type="range" style="--fill:${(100 * (s.value - s.min)) / Math.max(1, s.max - s.min)}%" aria-label="${verbs[op]}" data-unit="${s.unit}" data-for="${escape(d.entity_id)}" data-op="${escape(op)}" min="${s.min}" max="${s.max}" value="${s.value}"></label>`;
+    const label = operation(d, op);
+    return `<label class="roomier"><span class="fieldTitle">${label}<output>${escape(s.value)}${s.unit}</output></span>
+    <input type="range" style="--fill:${(100 * (s.value - s.min)) / Math.max(1, s.max - s.min)}%" aria-label="${label}" data-unit="${s.unit}" data-for="${escape(d.entity_id)}" data-op="${escape(op)}" step="${escape(s.step)}" min="${escape(s.min)}" max="${escape(s.max)}" value="${escape(s.value)}"></label>`;
   }
   function device(id) {
     const d = find(id);
@@ -497,13 +591,17 @@
     dialog(
       d.name,
       `<div class="stack">
-    <div class="row">${symbol(i, c)}<div><h3>${escape(deviceState(d))}</h3><p class="small">${escape(d.entity_id)}</p></div></div>
-    ${can && direct.length ? `<div class="row wrap">${direct.map(a => button(d.domain === 'scene' ? '执行场景' : verbs[a], 'direct:' + a, 'neutral grow')).join('')}</div>` : ''}
+    <div class="row">${symbol(i, c)}<div class="grow"><h3>${escape(deviceState(d))}</h3><p class="small">${escape(d.entity_id)}</p>
+    ${d.domain === 'climate' && !broken(d) && d.attributes.current_temperature != null ? `<p class="small">当前室温 ${escape(d.attributes.current_temperature)}°</p>` : ''}
+    ${data.read_only && d.supported?.length ? `<p class="small">设备支持 · ${escape(d.supported.map(op => operation(d, op)).join('、'))}</p>` : ''}
+    ${d.domain === 'light' && !broken(d) && d.attributes.color_temp_kelvin != null && data.read_only ? `<p class="small">色温 ${escape(d.attributes.color_temp_kelvin)} K</p>` : ''}
+    ${d.last_updated ? `<p class="small">状态更新 ${escape(new Date(d.last_updated).toLocaleString('zh-CN'))}</p>` : ''}</div></div>
+    ${can && direct.length ? `<div class="row wrap">${direct.map(a => button(d.domain === 'scene' ? '执行场景' : operation(d, a), 'direct:' + a, 'neutral grow')).join('')}</div>` : ''}
     ${
       can
         ? d.capabilities
             .filter(a => a.startsWith('set_'))
-            .map(a => slider(d, a) + button('应用' + verbs[a], 'range:' + a, 'primary'))
+            .map(a => slider(d, a) + button('应用' + operation(d, a), 'range:' + a, 'primary'))
             .join('')
         : ''
     }
@@ -517,19 +615,20 @@
   function sceneList() {
     return (
       `<div class="sectionTitle"><p class="sub">${link ? '每日定时由中枢执行 · ' + escape(data.timezone || '本地时区') : '体验家庭可手动执行，连接中枢后支持每日定时。'}</p>
-    ${button(icon('plus') + '新建', 'create', 'link', offline ? 'disabled' : '')}</div>` +
+    ${button(icon('plus') + '新建', 'create', 'link', offline || data.read_only ? 'disabled' : '')}</div>` +
       (data.scenes
         .map(
           (s, i) => `<div class="panel">
       <div class="row">${artwork.scene(s.icon) || symbol(s.icon, colors[i % colors.length])}
       <div class="grow"><h3>${escape(s.name)}</h3><small>${s.actions.length} 项操作 · ${s.time ? '每天 ' + escape(s.time) : '手动执行'}</small></div>
-      ${round('pencil', 'edit:' + s.id, '编辑' + escape(s.name))}${button(icon('play') + '执行', 'run:' + s.id, 'primary', offline ? 'disabled' : '')}</div>
+      ${round('pencil', 'edit:' + s.id, '编辑' + escape(s.name))}${button(icon('play') + '执行', 'run:' + s.id, 'primary', offline || data.read_only ? 'disabled' : '')}</div>
       <div class="row wrap">${s.actions.map(a => `<span class="tag">${escape(describe(a))}</span>`).join('')}</div></div>`,
         )
         .join('') || noDevice('创建场景后，可一键控制多台设备'))
     );
   }
   function sceneEditor() {
+    if (data.read_only) throw Error('只读接入，暂不能编辑场景');
     const marks = [
       'house',
       'moon',
@@ -556,7 +655,7 @@
           return `<div class="detail">
         <div class="between"><label class="grow">${escape(d.name)}<br><small>${escape(d.room)}</small></label>
         <select class="grow" data-command="${escape(d.entity_id)}" aria-label="${escape(d.name)}操作"><option value="">不改变</option>
-          ${d.capabilities.map(op => `<option value="${escape(op)}" ${op === a?.action ? 'selected' : ''}>${verbs[op]}</option>`).join('')}</select></div>
+          ${d.capabilities.map(op => `<option value="${escape(op)}" ${op === a?.action ? 'selected' : ''}>${operation(d, op)}</option>`).join('')}</select></div>
         <div class="control">${a?.action?.startsWith('set_') ? slider(d, a.action, a.value) : ''}</div></div>`;
         })
         .join('') || noDevice('暂无可操作设备')
@@ -570,12 +669,12 @@
   async function saveScene(form) {
     const values = new FormData(form);
     const name = values.get('sceneName').trim();
-    const actions = $$('#editor select')
+    const actions = $$('#editor select[data-command]')
       .filter(el => el.value)
       .map(el => {
         const cmd = { entity_id: el.dataset.command, action: el.value };
-        const input = el.closest('.detail').querySelector('input');
-        if (input) cmd.value = Number(input.value);
+        const input = el.closest('.detail').querySelector('[data-op]');
+        if (input) cmd.value = controlValue(input);
         return cmd;
       });
     if (!name || !actions.length) throw Error('请填写名称并选择设备动作');
@@ -596,9 +695,10 @@
   }
   async function run(id) {
     const s = sceneBy(id);
-    if (!s || offline) throw Error('暂时无法执行');
+    if (!s || offline || data.read_only) throw Error('暂时无法执行');
+    let result;
     if (link) {
-      const result = await api('v1/scenes/' + id + '/run', {});
+      result = await api('v1/scenes/' + id + '/run', {});
       await sync(true);
       if (!result.ok) {
         active = '';
@@ -609,9 +709,11 @@
       s.actions.forEach(setLocal);
       record('执行场景 · ' + s.name);
     }
-    active = id;
+    active = result?.pending?.length ? '' : id;
     render();
-    toast(s.name + (data.mode === 'real' ? ' · 已下发' : ' · 已执行'));
+    const message = result?.message || s.name + ' · 已执行';
+    toast(message);
+    return message;
   }
   function assistant() {
     const samples = [
@@ -659,19 +761,52 @@
     const simple = value.replace(/^(帮我|请)/, '');
     const command = simple.replace(d?.name || '', '');
     const number = command.match(/-?\d+(?:\.\d+)?/);
-    const set = { light: 'set_brightness', climate: 'set_temperature', cover: 'set_position' }[d?.domain];
+    const set = {
+      light: /色温|[kK]/.test(command) ? 'set_color_temp' : 'set_brightness',
+      climate: 'set_temperature',
+      cover: 'set_position',
+    }[d?.domain];
+    const mode =
+      d?.domain === 'climate' &&
+      Object.keys(modes).find(
+        m =>
+          m !== 'off' &&
+          command.replace(/^(切换到|切换为|调到|设为|开启|打开)?/, '').replace(/模式$/, '') === modes[m],
+      );
     let op = '';
     if (matched.length === 1 && !/(不要|别|不|然后|同时|再|并|和|及|、|，|分钟|小时)/.test(value)) {
-      if (number && set) op = set;
-      else if (/关|合拢/.test(command)) op = d.domain === 'cover' ? 'close_cover' : 'turn_off';
-      else if (/开|拉开/.test(command)) op = d.domain === 'cover' ? 'open_cover' : 'turn_on';
+      if (mode) op = 'set_hvac_mode';
+      else if (
+        number &&
+        set &&
+        /^(?:把)?(?:亮度|色温|温度|开合度|高度)?(?:调到|调至|设为|设置为|设置|到)?-?\d+(?:\.\d+)?(?:%|度|°|°C|℃|[kK])?$/.test(
+          command,
+        )
+      )
+        op = set;
+      else if (
+        /^(关闭|关掉|关)$/.test(command) ||
+        (d.domain === 'cover' && command === (d.attributes.device_class === 'drying_rack' ? '下降' : '合拢'))
+      )
+        op = d.domain === 'cover' ? 'close_cover' : 'turn_off';
+      else if (
+        /^(打开|开启|开)$/.test(command) ||
+        (d.domain === 'cover' && command === (d.attributes.device_class === 'drying_rack' ? '上升' : '拉开'))
+      )
+        op = d.domain === 'cover' ? 'open_cover' : 'turn_on';
+      else if (command === '停止' && d.domain === 'cover') op = 'stop_cover';
     }
-    if (!op || !d.capabilities.includes(op)) throw Error('请用完整设备名下达单条指令，或直接输入场景名');
+    if (!op || broken(d) || !d.capabilities.includes(op))
+      throw Error('请用完整设备名下达单条指令，或直接输入场景名');
     const cmd = { entity_id: d.entity_id, action: op };
-    if (number && set === op) {
+    if (mode) {
+      if (!d.attributes.hvac_modes.includes(mode)) throw Error('设备不支持此模式');
+      cmd.value = mode;
+    } else if (number && set === op) {
       cmd.value = Number(number[0]);
-      const { min, max } = rangeSpec(d, set);
+      const { min, max, step, value: aligned } = rangeSpec(d, set, cmd.value);
       if (cmd.value < min || cmd.value > max) throw Error('有效范围 ' + min + '–' + max);
+      if (cmd.value !== aligned) throw Error('请以 ' + step + ' 为步长调整');
     }
     preview = { q: value, cmd };
     confirmBox('确认设备操作', describe(cmd), 'confirm');
@@ -685,11 +820,9 @@
       a = (await api('chat', { message: p.q, source: 'alllink' })).reply;
       await sync(true);
     } else if (p.id) {
-      await run(p.id);
-      a = sceneBy(p.id).name;
+      a = await run(p.id);
     } else {
-      await send(p.cmd);
-      a = describe(p.cmd);
+      a = await send(p.cmd);
     }
     messages.unshift({ q: p.q, a });
     messages = messages.slice(0, 15);
@@ -701,11 +834,26 @@
       (data.events
         .map(
           e =>
-            `<div class="row">${symbol(e.ok ? 'check' : 'circle-alert', e.ok ? 'mint' : 'coral')}<div class="grow">${escape(e.message)}<div class="small">${escape(new Date(e.at).toLocaleString('zh-CN'))}</div></div></div>`,
+            `<div class="row">${e.ok == null ? symbol('clock', 'gold') : symbol(e.ok ? 'check' : 'circle-alert', e.ok ? 'mint' : 'coral')}<div class="grow">${escape(e.message)}<div class="small">${escape(new Date(e.at).toLocaleString('zh-CN'))}</div></div></div>`,
         )
         .join('') || noDevice('操作设备或执行场景后，记录会显示在这里')) +
       '</div>'
     );
+  }
+  function integrationPanel() {
+    if (!link || offline || data.mode !== 'real') return '';
+    const down = data.devices.filter(broken).length;
+    const control = data.devices.filter(d => !broken(d) && known(d)).length;
+    const missing = data.missing || [];
+    const label = data.read_only ? '只读接入' : '允许控制';
+    return `<div class="sectionTitle"><h2>设备接入检查</h2>${button(icon('refresh-cw') + '重新读取', 'refresh', 'link')}</div>
+    <div class="panel stack">
+    <div class="row">${symbol('radio', 'blue')}<div class="grow"><h3>Home Assistant · ${label}</h3>
+      <p class="sub">已识别 ${data.devices.length} · 可操作 ${control} · 离线 ${down}</p></div></div>
+    ${data.read_only ? '<p class="sub">可在原厂应用操作，再点「重新读取」核对变化。开放控制前请在中枢核对设备清单。</p>' : ''}
+    ${missing.length ? `<p class="error">未识别 · ${escape(missing.join('、'))}</p>` : ''}
+    ${data.devices.map(d => `<div class="row"><div class="grow"><h3>${escape(d.name)}</h3><small>${escape(d.entity_id)}</small></div>${button(escape(deviceState(d)) + icon('chevron-down'), 'device:' + d.entity_id, 'link')}</div>`).join('')}
+    </div>`;
   }
   function settingsPage() {
     const name = !link
@@ -713,13 +861,14 @@
       : offline
         ? '连接中断'
         : data.mode === 'real'
-          ? '真实家庭'
+          ? '家庭中枢'
           : '模拟中枢';
     return `<div class="panel">
     <div class="row">${symbol('router')}<div class="grow"><h3>${name}</h3><div class="sub">${link ? escape(link.url) : '模拟数据仅保存在当前设备，不会控制真实家电。'}</div></div>
     ${button(link ? '重新配对' : '连接中枢', 'connect', 'primary')}</div>
     ${link ? `<div class="row">${button('刷新', 'refresh', 'neutral grow')}${button('断开连接', 'disconnect', 'neutral grow')}</div>` : ''}
     </div>
+    ${integrationPanel()}
     ${
       link && !offline
         ? `<div class="sectionTitle"><h2>音箱和电脑</h2>${button(icon('refresh-cw') + '查找设备', 'scan', 'link')}</div>
@@ -757,7 +906,7 @@
         .join('')}</div>
     </div></div>
     <div class="sectionTitle"><h2>关于 AllLink</h2></div>
-    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.4 · Liquid Glass</small></div>
+    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.5 · Liquid Glass</small></div>
     <p class="sub">体验家庭演示客厅、卧室与书房。连接中枢后，以 Home Assistant 实际提供的设备能力为准。定时任务需要中枢保持运行。</p>
     ${link ? '' : button('恢复初始体验家庭', 'reset', 'neutral')}
     </div>`;
@@ -769,7 +918,15 @@
         button(icon(i) + name, 'go:' + id, '', id === page ? 'aria-current="page"' : ''),
       )
       .join('');
-    const status = !link ? '体验家庭' : offline ? '连接中断' : data.mode === 'mock' ? '模拟中枢' : '中枢在线';
+    const status = !link
+      ? '体验家庭'
+      : offline
+        ? '连接中断'
+        : data.mode === 'mock'
+          ? '模拟中枢'
+          : data.read_only
+            ? '只读接入'
+            : '中枢在线';
     document.body.dataset.page = page;
     const landing = page === 'home' && !offline;
     document.body.classList.toggle('landing', landing);
@@ -864,7 +1021,7 @@
         link = null;
         offline = false;
         write('link', null);
-        data = read('demo', fresh());
+        data = localHome();
         resetPage();
         break;
       case 'refresh':
@@ -884,7 +1041,7 @@
       case 'direct':
       case 'range': {
         const cmd = { entity_id: id, action: arg };
-        if (op === 'range') cmd.value = Number($('#sheet input[type=range]').value);
+        if (op === 'range') cmd.value = controlValue($('#sheet [data-op="' + arg + '"]'));
         await send(cmd);
         close();
         break;
@@ -1089,6 +1246,12 @@
     navigator.serviceWorker.register('/sw.js').catch(() => console.info('当前浏览器未启用离线缓存'));
   }
   setInterval(() => {
-    if (link && !busy && !document.hidden && $('#overlay').hidden && page !== 'assistant') sync(true);
+    refreshIfVisible();
   }, 20000);
+  function refreshIfVisible() {
+    if (link && !busy && !document.hidden && $('#overlay').hidden && (page !== 'assistant' || offline))
+      sync(true);
+  }
+  document.addEventListener('visibilitychange', refreshIfVisible);
+  window.addEventListener('online', refreshIfVisible);
 })();

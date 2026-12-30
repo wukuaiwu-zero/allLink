@@ -1,6 +1,9 @@
 *
 !Dockerfile
 !requirements.txt
+!scripts/
+scripts/*
+!scripts/ha_setup.py
 !core/
 !core/**
 !static/

@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     ha_mode: Literal["mock", "real"] = "mock"
     ha_url: str = "http://127.0.0.1:8123"
     ha_token: str = ""
+    ha_entities: str = ""
+    ha_drying_racks: str = ""
+    ha_read_only: bool = False
 
 
 settings = Settings()

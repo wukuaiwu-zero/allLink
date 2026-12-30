@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 venv/
 .env
+.env.alllink-*
 *.mp3
 *.wav
 .DS_Store

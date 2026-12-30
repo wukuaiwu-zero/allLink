@@ -181,19 +181,41 @@ async function test() {
     assert.equal(await page.locator('.card').count(), 2);
     await click('filter:');
     await click('device:' + lamp);
-    await page.locator('#sheet [type=range]').fill('64');
+    await page.locator('#sheet [data-op=set_brightness]').fill('64');
     assert.equal(
-      await page.locator('#sheet input[type=range]').evaluate(el => el.style.getPropertyValue('--fill')),
+      await page
+        .locator('#sheet [data-op=set_brightness]')
+        .evaluate(el => el.style.getPropertyValue('--fill')),
       '64%',
     );
     await click('range:set_brightness');
     await check(lamp, '64%');
     await click('device:' + lamp);
+    await page.locator('#sheet [data-op=set_color_temp]').fill('4500');
+    await click('range:set_color_temp');
+    await check(lamp, '64%');
+    await click('device:' + lamp);
+    assert.equal(await page.inputValue('#sheet [data-op=set_color_temp]'), '4500');
     await page.fill('#room', '起居室');
     await click('saveRoom');
     await page.reload();
     await check(lamp, '起居室');
     await check(lamp, '64%');
+    await click('device:climate.living');
+    await content('#sheet', '当前室温 24°');
+    await page.selectOption('#sheet [data-op=set_hvac_mode]', 'heat');
+    await click('range:set_hvac_mode');
+    await click('device:climate.living');
+    await page.locator('#sheet [data-op=set_temperature]').fill('24.5');
+    await click('range:set_temperature');
+    await check('climate.living', '制热 24.5°');
+    await click('go:assistant');
+    await page.fill('#chat input', '中央空调切换到制冷');
+    await page.locator('#chat button.primary').click();
+    await content('#sheet', '制冷');
+    await click('confirm');
+    await click('go:home');
+    await check('climate.living', '制冷 24.5°');
     await click('go:assistant');
     await page.fill('#chat input', '客厅主灯调到35%');
     await page.locator('#chat button.primary').click();
@@ -207,6 +229,8 @@ async function test() {
     await click('create');
     await page.fill('input[name=sceneName]', '睡前');
     await page.selectOption('[data-command="light.bedside"]', 'turn_on');
+    await page.selectOption('[data-command="climate.living"]', 'set_hvac_mode');
+    await page.selectOption('#editor [data-op=set_hvac_mode]', 'dry');
     await submit('#editor');
     const edit = await page.locator('button[aria-label="编辑睡前"]').getAttribute('data-do');
     await click(edit);
@@ -215,6 +239,7 @@ async function test() {
     await click(edit.replace('edit:', 'run:'));
     await click('go:home');
     await check('light.bedside', '30%');
+    await check('climate.living', '除湿');
     await click('go:scenes');
     await click(edit);
     await click('delete');

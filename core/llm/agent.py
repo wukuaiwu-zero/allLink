@@ -5,11 +5,10 @@ from typing import Any, Dict, List
 
 from openai import AsyncOpenAI
 
-from core.adapters.home_assistant import ha_adapter
 from core.config import settings
 from core.plugins.homepod import homepod_plugin
 from core.registry.devices import computer_registry
-from core.scenes import house
+from core.scenes import ha_adapter, house
 from core.schemas import SmartDeviceCommandRequest
 
 logger = logging.getLogger(__name__)
@@ -24,7 +23,10 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                 "type": "object",
                 "properties": {
                     "text": {"type": "string", "description": "需要播报的文本"},
-                    "device_name": {"type": "string", "description": "可选，HomePod 名称"},
+                    "device_name": {
+                        "type": "string",
+                        "description": "可选，HomePod 名称",
+                    },
                 },
                 "required": ["text"],
             },
@@ -39,7 +41,10 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                 "type": "object",
                 "properties": {
                     "level": {"type": "number", "description": "音量百分比 0-100"},
-                    "device_name": {"type": "string", "description": "可选，HomePod 名称"},
+                    "device_name": {
+                        "type": "string",
+                        "description": "可选，HomePod 名称",
+                    },
                 },
                 "required": ["level"],
             },
@@ -57,7 +62,10 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "type": "string",
                         "enum": ["play", "pause", "toggle", "stop"],
                     },
-                    "device_name": {"type": "string", "description": "可选，HomePod 名称"},
+                    "device_name": {
+                        "type": "string",
+                        "description": "可选，HomePod 名称",
+                    },
                 },
                 "required": ["action"],
             },
@@ -113,11 +121,13 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                             "turn_off",
                             "set_brightness",
                             "set_temperature",
+                            "set_hvac_mode",
+                            "set_color_temp",
                         ],
                     },
                     "value": {
-                        "type": "number",
-                        "description": "可选数值，如亮度(0-100)或温度(16-30)",
+                        "type": ["number", "string"],
+                        "description": "设备支持的温度、亮度、色温数值或空调模式字符串",
                     },
                 },
                 "required": ["entity_id", "action"],
@@ -235,7 +245,7 @@ async def run_ai_command(message: str, source: str = "web") -> Dict[str, Any]:
         return await _fallback_rule_parse(message)
 
     computers = computer_registry.list_devices()
-    ha_devices = await ha_adapter.list_devices()
+    ha_devices = [d for d in await ha_adapter.list_devices() if d["domain"] != "lock"]
 
     system_prompt = (
         "你是 AllLink 本地智能家居与跨端音频中枢的 AI 管家。"

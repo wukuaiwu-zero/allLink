@@ -726,6 +726,7 @@ body:not(.landing) main {
   margin: 0 auto 9px;
 }
 .grow {
+  overflow-wrap: anywhere;
   flex: 1;
   min-width: 0;
 }

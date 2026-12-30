@@ -12,12 +12,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from core.access import allowed
-from core.adapters.home_assistant import ha_adapter
 from core.config import settings
 from core.llm.agent import run_ai_command
 from core.plugins.homepod import homepod_plugin
 from core.registry.devices import computer_registry
-from core.scenes import Room, Scene, house
+from core.scenes import Room, Scene, ha_adapter, house
 from core.schemas import (
     ChatCommandRequest,
     ComputerCommandRequest,
@@ -52,7 +51,7 @@ app = FastAPI(
     lifespan=lifespan,
     title="AllLink Hub 0.1",
     description="跨平台 AI 智能家居与音频中枢服务",
-    version="0.1.4",
+    version="0.1.5",
 )
 
 
@@ -79,7 +78,15 @@ async def invalid(request, error):
 
 @app.exception_handler(httpx.HTTPError)
 async def upstream(request, error):
-    return JSONResponse({"detail": "上游服务不可用，请检查地址和授权"}, status_code=502)
+    message = "上游服务不可用，请检查地址和授权"
+    if isinstance(error, httpx.HTTPStatusError) and error.response.status_code in {
+        401,
+        403,
+    }:
+        message = "上游授权失效，请在中枢本机检查访问令牌"
+    elif isinstance(error, httpx.TimeoutException):
+        message = "读取上游状态超时，请检查连接"
+    return JSONResponse({"detail": message}, status_code=502)
 
 
 app.add_middleware(
@@ -116,7 +123,7 @@ async def service_worker():
 async def health() -> Dict[str, Any]:
     return {
         "status": "ok",
-        "version": "0.1.4",
+        "version": "0.1.5",
     }
 
 
@@ -215,11 +222,8 @@ async def computer_agent_ws(websocket: WebSocket, device_id: str):
 
 @app.get("/api/smart-home/devices")
 async def list_smart_home_devices():
-    try:
-        devices = await ha_adapter.list_devices()
-        return {"ok": True, "mode": settings.ha_mode, "devices": devices}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    devices = await ha_adapter.list_devices()
+    return {"ok": True, "mode": settings.ha_mode, "devices": devices}
 
 
 @app.post("/api/smart-home/command")
@@ -255,6 +259,8 @@ async def edit_scene(key: str, scene: Scene):
 
 @app.delete("/api/v1/scenes/{key}")
 async def delete_scene(key: str):
+    if getattr(house.adapter, "read_only", False):
+        raise ValueError("只读接入，暂不能修改场景")
     async with house.lock:
         if key not in house.scenes:
             raise ValueError("场景已删除")

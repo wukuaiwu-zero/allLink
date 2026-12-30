@@ -3,7 +3,6 @@
 import asyncio
 import json
 import os
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -12,9 +11,6 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
-
-storage = tempfile.TemporaryDirectory()
-os.environ.update(DATA_DIR=storage.name, HA_MODE="mock", LLM_API_KEY="", HUB_TOKEN="")
 
 from core import main
 from core.access import token
@@ -44,7 +40,7 @@ def client(tmp_path, monkeypatch):
 
 def test_public_and_auth():
     with TestClient(main.app) as anon:
-        assert (Path(storage.name) / "hub-token").read_text() == token
+        assert (Path(os.environ["DATA_DIR"]) / "hub-token").read_text() == token
         for url in ["/", "/static/app.js", "/sw.js", "/api/health"]:
             res = anon.get(url)
             assert res.status_code == 200 and token not in res.text
@@ -145,25 +141,35 @@ def test_ha_without_network(monkeypatch):
     def respond(req):
         assert req.headers["authorization"] == "Bearer local-test"
         if req.method == "GET":
+            states = [
+                dict(
+                    entity_id=LAMP,
+                    state="on",
+                    attributes={"brightness": 89 if calls else 128},
+                ),
+                dict(
+                    entity_id="cover.window",
+                    state="open",
+                    attributes={
+                        "device_class": "curtain",
+                        "current_position": 65 if len(calls) > 1 else 100,
+                        "supported_features": 15,
+                    },
+                ),
+                dict(
+                    entity_id="cover.garage",
+                    state="open",
+                    attributes={"device_class": "garage", "supported_features": 15},
+                ),
+                dict(entity_id="lock.front", state="locked"),
+            ]
+            if req.url.path == "/api/states":
+                return httpx.Response(200, json=states)
             return httpx.Response(
                 200,
-                json=[
-                    dict(entity_id=LAMP, state="on", attributes={"brightness": 128}),
-                    dict(
-                        entity_id="cover.window",
-                        state="open",
-                        attributes={
-                            "device_class": "curtain",
-                            "supported_features": 15,
-                        },
-                    ),
-                    dict(
-                        entity_id="cover.garage",
-                        state="open",
-                        attributes={"device_class": "garage", "supported_features": 15},
-                    ),
-                    dict(entity_id="lock.front", state="locked"),
-                ],
+                json=next(
+                    d for d in states if req.url.path == "/api/states/" + d["entity_id"]
+                ),
             )
         calls.append((req.url.path, json.loads(req.content)))
         return httpx.Response(200, json=[])
@@ -179,8 +185,14 @@ def test_ha_without_network(monkeypatch):
         a = RealHomeAssistantAdapter("http://ha.invalid", "local-test")
         devices = await a.list_devices()
         assert len(devices) == 2 and devices[0]["attributes"]["brightness"] == 50
-        await a.execute(**DIM)
-        await a.execute("cover.window", "set_position", 65)
+        assert (await a.execute(**DIM))["verification"] == "matched"
+        assert (await a.execute("cover.window", "set_position", 65))[
+            "verification"
+        ] == "matched"
+        with pytest.raises(ValueError):
+            await RealHomeAssistantAdapter(
+                "http://ha.invalid", "local-test", "lock.front"
+            ).execute("lock.front", "turn_on")
         with pytest.raises(ValueError):
             await a.execute("cover.garage", "open_cover")
         assert calls == [

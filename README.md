@@ -1,4 +1,4 @@
-# AllLink 0.1.4 · 家庭中枢预览版
+# AllLink 0.1.5 · 家庭中枢预览版
 
 在一个仓库里维护五个平台的客户端、一个家庭中枢和一套中文界面。客户端使用各系统的 WebView 加载内置页面。首次打开就是可操作的体验家庭，离线演示无需安装 Python、配置大模型或提供厂商账号。
 
@@ -45,12 +45,32 @@ python -m uvicorn core.main:app --host 127.0.0.1 --port 8000
 - Linux 盒子可用 `docker compose up --build`。需要创建 `.env`。示例使用 host 网络和本地数据目录，确认防火墙与容器时区。Mac 上测试局域网音箱建议直接运行 Python。
 - 原 HTTP 接口与 PC WebSocket 现在都需要请求头 `Authorization: Bearer <HUB_TOKEN>`。健康检查 `/api/health` 和界面公开。API 结构见 [本地接口文档](http://127.0.0.1:8000/docs)。
 
-## 接入已有设备
+## 第二阶段 · 接入与联调
 
-1. 先在 Home Assistant 验证具体型号的控制能力，在中枢的 `.env` 设置 `HA_MODE=real`、`HA_URL` 和 `HA_TOKEN`，重启服务。客户端只需要 AllLink 的配对密钥。体验家庭的场景不会套用到真实家庭。
-2. 当前会按实体能力提供灯、开关、空调、风扇、部分窗帘与已有场景，部分传感器与媒体播放器只读。首次接入可在设备详情里分配房间。控制结果「已下发」表示上游接受请求，实际状态以设备回报为准。没有直接实现各厂商账户登录、门锁控制或摄像头视频流。美的多联机、小爱音箱、HomePod 到米家等具体组合仍需逐一实测。
-3. 设置页可通过已连接的中枢查找局域网音箱和已注册电脑。即使 `HA_MODE=mock`，这些连接也可能控制真实设备。HomePod 兼容性与授权取决于设备和网络，播报文本会发送至 Edge TTS。未授权时不要进行播报。
-4. 管家默认在本机按名称匹配。配置 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 后可以主动选择交给模型。确认后会发送指令和设备信息给配置的服务，模型可直接调用家电、电脑和音箱工具。需要严格限制操作时请保留默认空密钥并关闭电脑代理。
+Mac 安装好上面的依赖后，双击项目根目录的 [设备联调.command](./设备联调.command)。选 1 只在内存中测试模拟空调与灯，不访问家庭网络。选 2 接入现有 Home Assistant。选 3 重读清单，选 4 观察单台设备的变化，选 5 仅在本机临时启动 Home Assistant 只读中枢。其他系统可以在项目根目录用同样的 Python 环境运行下列命令。
+
+```bash
+python -m scripts.ha_setup --demo
+python -m scripts.ha_setup --setup
+python -m scripts.ha_setup
+python -m scripts.ha_setup --watch climate.living --seconds 60
+```
+
+### 第一次接入一台空调
+
+1. 确认已有 Home Assistant 实例能在自己的面板上看到目标设备。只连接了 HomePod 时，需要另行确认现有桥接方式。AllLink 目前没有直接登录小米、美的或华为账号。
+2. 运行 `--setup`，在中枢本机输入实例根地址和长期访问令牌。请在可信设备上输入，优先使用 HTTPS，切勿把令牌放入地址或聊天。工具会读取当前账号能看到的状态，展示支持的实体。只选目标空调的序号，核对清单后输入「保存」。直接回车退出不写文件。换令牌可用 `--setup --new-token`。
+3. 保存会把地址、令牌、所选实体和只读开关写入当前目录的 `.env`，保留无关配置。环境变量优先。重新启动中枢，再用 **AllLink 配对密钥** 连接客户端。打开「设置 → 设备接入检查」，核对名称、实体 ID 和更新时刻。首次接入可点设备分配房间。前端不需要 Home Assistant 令牌。
+4. 把示例 `climate.living` 换成清单中真实的 ID。启动 `--watch` 后用原厂 App 或面板调一次温度，再还原。工具每 2 秒读取一次，只打印初始值和变化，可能错过间隔内的短暂变化。如果没有变化，先在 Home Assistant 核对实体和上报。访问失败请检查地址、证书、端口及授权。
+5. 确认确有控制需求后，核对 `HA_ENTITIES`、既有场景和定时，再将 `.env` 中的 `HA_READ_ONLY` 设为 `false`，按「启动家庭中枢」的常规命令重启。菜单选项 5 始终只读。可以先单独验证一次调温，核对设备面板、原厂 App 和 AllLink 后恢复原值。需要退回只读时改为 `true` 并重启。
+
+### 能力与限制
+
+- 工具默认只读接入。手工配置时 `HA_MODE=real` 需要 `HA_URL` 和 `HA_TOKEN`。旧配置省略 `HA_READ_ONLY` 时仍允许控制。用英文逗号分隔完整实体 ID，避免留空。留空将展示所有常规支持的实体。仅明确选中的门锁可读，禁止直接开锁。摄像头和车库门不提供控制。Home Assistant 场景可能间接操作多个设备，只选择确认过内容的场景。
+- 空调按设备提供的能力显示开关、模式、目标温度范围和步长。调温不会额外发出开机或制冷指令。灯支持按能力调亮度、色温。窗帘支持开合、停止或定位。仅在确认 `open_cover` 对应上升、`close_cover` 对应下降后，把晾衣架的 `cover.*` ID 写入 `HA_DRYING_RACKS` 并加入设备清单，独立照明另选灯实体。不同厂商的具体型号要逐台验证。
+- 中枢通过 [Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/) 下发单次服务请求，最多用约 3 秒核对回读。接口 `verification` 的 `matched` 表示平台状态与目标一致，不能证明物理动作完成。`pending` 表示暂未匹配，`unavailable` 表示无法回读，`accepted` 用于停止和上游场景等难以核对的动作。`unknown` 表示发送中断，结果未知。不会自动重发。执行记录保留下发时的判断，刷新设备可查看最新状态。
+- Home Assistant 只读模式限制家电操作和场景执行。音箱与电脑有独立控制权限，即使模拟家电也可能控制真实设备。HomePod 兼容性取决于网络和授权，播报文本会发送至 Edge TTS。请仅在获得授权后操作。
+- 管家支持「中央空调切换到制热」「中央空调调到24.5度」「客厅主灯色温调到4000K」等单条指令，使用完整设备名并核对预览。配置 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 后可选择模型处理。确认后会发送指令和设备信息给配置的服务，模型可调用工具。需要限制操作时请保留默认空密钥并关闭电脑代理。
 
 ### 可选的电脑代理
 
@@ -87,7 +107,7 @@ python agents/pc_agent.py --hub ws://192.168.1.10:8000 --id windows-pc --name "�
 
 ### 两个鸿蒙构建目标
 
-- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.4。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
+- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.5。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
 - `scripts/openharmony.sh` 在临时目录用同一套 ArkTS 和页面，针对 OpenHarmony 的 default 和 tablet 设备配置执行 Hvigor Release 构建。这个额外的未签名 HAP 仅用于 OpenHarmony 开发验证。它不能作为零售版 HarmonyOS 手机的安装包。
 - OpenHarmony 构建测试使用 macOS ARM64 版 5.0.3.135 公共 SDK、Node 22、JDK 17 和 Hvigor 5.15.5。环境变量 `OHOS_BASE_SDK_HOME` 指向包含 `15/ets`、`15/js`、`15/native`、`15/toolchains`、`15/previewer` 的完整 SDK 根目录，`HVIGOR_MODULES` 指向已安装 `@ohos/hvigor` 与 `@ohos/hvigor-ohos-plugin` 的 node_modules 目录。构建结果在 `build/oh/AllLink-unsigned.hap`，脚本会检查内置页面和字节码入口。
 

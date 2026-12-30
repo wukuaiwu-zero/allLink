@@ -12,8 +12,9 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from core.access import data
-from core.adapters.home_assistant import ha_adapter, validate
+from core.adapters.home_assistant import create_ha_adapter
 from core.config import settings
+from core.devices import validate
 from core.schemas import SmartDeviceCommandRequest
 
 log = logging.getLogger("alllink.scenes")
@@ -84,7 +85,8 @@ class Household:
             for device in info.get("devices", []):
                 d = adapter._entities.get(device["entity_id"])
                 if d:
-                    d.update(state=device["state"], attributes=device["attributes"])
+                    d["state"] = device["state"]
+                    d["attributes"].update(device["attributes"])
 
     def save(self):
         obj = dict(
@@ -118,9 +120,16 @@ class Household:
             mode="mock" if self.sample else "real",
             timezone=datetime.now().astimezone().tzname(),
             llm=bool(settings.llm_api_key),
+            read_only=getattr(self.adapter, "read_only", False),
+            missing=sorted(
+                getattr(self.adapter, "allowed", set())
+                - {d["entity_id"] for d in devices}
+            ),
         )
 
     async def put_scene(self, scene, key=None):
+        if getattr(self.adapter, "read_only", False):
+            raise ValueError("只读接入，暂不能编辑场景")
         async with self.lock:
             if key and key not in self.scenes:
                 raise ValueError("场景已删除")
@@ -144,31 +153,46 @@ class Household:
             except (ValueError, OSError, httpx.HTTPError):
                 self.record("操作失败 · " + cmd.entity_id, False)
                 raise
-            self.record(result["message"] + " · " + cmd.entity_id)
+            confirmed = result.get("verification", "matched") == "matched"
+            self.record(
+                result["message"] + " · " + cmd.entity_id, True if confirmed else None
+            )
             return result
 
     async def run(self, key, scheduled=False):
+        if getattr(self.adapter, "read_only", False):
+            raise ValueError("只读接入，未执行场景")
         async with self.lock:
             scene = self.scenes.get(key)
             if not scene:
                 raise ValueError("场景不存在")
-            errors = []
-            for action in scene["actions"]:
-                try:
-                    await self.adapter.execute(**action)
-                except Exception:
-                    log.exception("Scene action failed: %s", action["entity_id"])
-                    errors.append(action["entity_id"])
+            results = await self.adapter.execute_many(scene["actions"])
+            errors = [
+                r["entity_id"] for r in results if r.get("verification") == "failed"
+            ]
+            pending = [
+                r["entity_id"]
+                for r in results
+                if r.get("verification", "matched") not in {"matched", "failed"}
+            ]
             message = ("定时 · " if scheduled else "") + scene["name"]
-            message += (
-                (" · 操作失败 " + "、".join(errors))
-                if errors
-                else (" · 已执行" if self.sample else " · 已下发")
+            if errors:
+                message += " · 操作失败 " + "、".join(errors)
+            if pending:
+                message += " · 待确认 " + "、".join(pending)
+            if not errors and not pending:
+                message += " · 已执行" if self.sample else " · 回读状态一致"
+            self.record(message, False if errors else None if pending else True)
+            return dict(
+                ok=all(r["ok"] for r in results),
+                failed=errors,
+                pending=pending,
+                message=message,
             )
-            self.record(message, not errors)
-            return dict(ok=not errors, failed=errors, message=message)
 
     async def tick(self, now):
+        if getattr(self.adapter, "read_only", False):
+            return
         day, minute = now.strftime("%Y-%m-%d"), now.strftime("%H:%M")
         for key in list(self.scenes):
             if (
@@ -188,6 +212,7 @@ class Household:
             await asyncio.sleep(10)
 
 
+ha_adapter = create_ha_adapter()
 house = Household(
     ha_adapter, data / (settings.ha_mode + ".json"), settings.ha_mode == "mock"
 )
