@@ -60,7 +60,6 @@ SOFTWARE.
 // On Windows the native library supplies the same curves to WebView2.
 const glassUI = (() => {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)');
   const narrow = matchMedia('(max-width: 760px)');
   const $ = s => document.querySelector(s);
   const groups = ['#nav', '.rooms', '.themes', '.finishes'];
@@ -92,7 +91,7 @@ const glassUI = (() => {
       frames.map(x => ({ transform: transform(1 - x) })),
       ((frames.length - 1) * 1000) / 60,
     );
-    if (el.matches('.lens,.scene,.round,.chip')) optics.track(animation);
+    if (el.matches('#nav .lens, #tools .round, .ask')) optics.track(animation);
   }
   function snapshot() {
     const tracks = groups.map(selector => {
@@ -175,22 +174,6 @@ const glassUI = (() => {
     const fraction = (el.value - el.min) / (el.max - el.min);
     el.style.setProperty('--fill', (Number.isFinite(fraction) ? fraction * 100 : 0) + '%');
   }
-  let frame = 0;
-  document.addEventListener(
-    'pointermove',
-    event => {
-      if (!desktopPointer.matches || reduced.matches || frame) return;
-      const pane = event.target.closest('.scene,.card,.hero,.primary,.ask');
-      if (!pane) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        const rect = pane.getBoundingClientRect();
-        pane.style.setProperty('--glint-x', event.clientX - rect.left + 'px');
-        pane.style.setProperty('--glint-y', event.clientY - rect.top + 'px');
-      });
-    },
-    { passive: true },
-  );
   document.addEventListener('pointerup', event => {
     const el = event.target.closest('button:not(.devOpen,.switch):not(:disabled)');
     if (el) move(el, 'stretch', d => 'scale(' + (1 - 0.045 * d) + ')');

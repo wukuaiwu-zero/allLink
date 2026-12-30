@@ -50,6 +50,8 @@ async function testOfflineShell(page) {
     const cache = await caches.open((await caches.keys()).find(k => k.startsWith('alllink-shell-')));
     return (await cache.keys()).map(request => new URL(request.url).pathname);
   });
+  assert.ok(urls.includes('/static/assets/home.webp'));
+  assert.ok(await page.locator('#interior-photo').evaluate(img => img.complete && img.naturalWidth > 0));
   assert.ok(urls.includes('/static/app.js') && !urls.some(path => path.startsWith('/api/')));
   console.log('PASS offline web app and movie scene after closing the server');
 }
@@ -83,6 +85,22 @@ async function test() {
     console.log('PASS', engine.name(), 'native scene test script');
     await page.emulateMedia({ colorScheme: 'light' });
     await page.goto(app);
+    const picture = page.locator('#interior-photo');
+    await picture.evaluate(img => img.decode());
+    assert.ok((await picture.getAttribute('src')).startsWith('data:image/webp;base64,'));
+    const stats = () => page.locator('.stat strong').allTextContents();
+    assert.deepEqual(await stats(), ['24°C', '48%', '10台']);
+    await page.evaluate(() => {
+      const demo = JSON.parse(JSON.stringify(sampleHome));
+      demo.devices.find(d => d.entity_id === 'sensor.humidity').state = 'unavailable';
+      delete demo.devices.find(d => d.entity_id === 'climate.living').attributes.current_temperature;
+      localStorage.setItem('alllink.demo', JSON.stringify(demo));
+    });
+    await page.reload();
+    assert.deepEqual(await stats(), ['9台']);
+    await page.evaluate(() => localStorage.removeItem('alllink.demo'));
+    await page.reload();
+    console.log('PASS packaged photo, sensor readings and missing data');
     const appearance = () => page.locator('html').getAttribute('data-theme');
     const finish = () => page.locator('html').getAttribute('data-finish');
     await page.waitForSelector('#glass-optics:visible');
@@ -152,6 +170,9 @@ async function test() {
     }
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.locator('.card').count(), 10);
+    const tv = page.locator('.card').nth(3);
+    const nav = page.locator('#rail');
+    assert.ok((await tv.boundingBox()).y + (await tv.boundingBox()).height <= (await nav.boundingBox()).y);
     await click('run:movie');
     await check(lamp, '15%');
     await check('cover.curtain', '0%');

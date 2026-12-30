@@ -1,4 +1,4 @@
-# AllLink 0.1.2 · 家庭中枢预览版
+# AllLink 0.1.3 · 家庭中枢预览版
 
 在一个仓库里维护五个平台的客户端、一个家庭中枢和一套中文界面。客户端使用各系统的 WebView 加载内置页面。首次打开就是可操作的体验家庭，离线演示无需安装 Python、配置大模型或提供厂商账号。
 
@@ -8,11 +8,13 @@
 
 ## Liquid Glass 外观
 
+首页使用随包提供的 AI 生成客厅图，灯光、窗帘、制冷和观影状态会影响画面明暗与色调。首页读取分配到「客厅」的温湿度传感器，温度也可取自空调的当前温度，没有可用读数时隐藏对应指标。在线设备数排除场景、不可用及状态未知的实体。
+
 点击右上角的月亮或太阳即可切换主题，也可以在「设置 → 外观」中选择「跟随系统」。设备开关、房间选择和面板开合采用弹簧动画，系统开启减少动态效果后会直接切换。主题和材质偏好仅保存在本机。在「设置 → 外观 → 材质」切换默认的液态玻璃与可选的磨砂玻璃。
 
 - Android 手机接入原生浮动导航，支持拖动选项。启用触摸探索或较大字体时使用带语义标签的网页导航。原生部分取自 liquid-glass-android 的 `c2c16d1`，源码与许可位于 `clients/android/app/src/main/java/dev/liquidglass/`。透明边缘允许点击穿透。
 - Windows 版从 liquid-glass-windows 的 `0f3e481` 引入 `GlassSpring.cs`，由 C# 计算动画曲线并交给 WebView2 播放，许可在 `clients/windows/LiquidGlass-LICENSE`。保留现有 WinForms 容器。
-- `static/assets/optics.js` 将 Android 的 `GlassShader.kt` 和 Windows 的 `GlassLens.hlsl` 中的液态光学计算移植到 WebGL。卡片采样同一张清晰壁纸，通过圆角距离场计算边缘折射、放大、色散和随指针移动的高光。正文和图标独立绘制。无 WebGL 时采用 Canvas 2D 分层采样，减少透明度模式下停用折射。
+- `static/assets/optics.js` 将 Android 的 `GlassShader.kt` 和 Windows 的 `GlassLens.hlsl` 中的液态光学计算移植到 WebGL。浮动导航采样浅色或深色背景，照片上的按钮采样客厅图对应位置，通过圆角距离场计算边缘折射、放大、色散和随指针移动的高光。正文和图标独立绘制。无 WebGL 时采用 Canvas 2D 分层采样，减少透明度模式下停用折射。
 - Android 原生底栏随材质选择在 `LIQUID` 和 `FROSTED` 间切换。Android 13 及以上使用 AGSL 着色器，不支持时由原生库降级绘制。共享弹簧曲线位于 `static/assets/glass.js`，文件包含两套库随界面分发的 MIT 许可。
 
 ## 三分钟体验
@@ -79,7 +81,7 @@ python agents/pc_agent.py --hub ws://192.168.1.10:8000 --id windows-pc --name "�
 
 ### 两个鸿蒙构建目标
 
-- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.2。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
+- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.3。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
 - `scripts/openharmony.sh` 在临时目录用同一套 ArkTS 和页面，针对 OpenHarmony 的 default 和 tablet 设备配置执行 Hvigor Release 构建。这个额外的未签名 HAP 仅用于 OpenHarmony 开发验证。它不能作为零售版 HarmonyOS 手机的安装包。
 - OpenHarmony 构建测试使用 macOS ARM64 版 5.0.3.135 公共 SDK、Node 22、JDK 17 和 Hvigor 5.15.5。环境变量 `OHOS_BASE_SDK_HOME` 指向包含 `15/ets`、`15/js`、`15/native`、`15/toolchains`、`15/previewer` 的完整 SDK 根目录，`HVIGOR_MODULES` 指向已安装 `@ohos/hvigor` 与 `@ohos/hvigor-ohos-plugin` 的 node_modules 目录。构建结果在 `build/oh/AllLink-unsigned.hap`，脚本会检查内置页面和字节码入口。
 
@@ -90,6 +92,6 @@ python agents/pc_agent.py --hub ws://192.168.1.10:8000 --id windows-pc --name "�
 - `scripts/macos.sh --smoke` 在临时 WKWebView 会话执行观影测试。可用同样的环境变量检查模拟中枢配对。
 - `scripts/ios-smoke.sh` 依赖 Xcode 和已安装的 iOS 16 或更高版本模拟器运行时。它会新建一台临时 iPhone 模拟器，安装应用，执行独立会话测试，成功时保存 `build/ios/smoke.png`，最后删除临时模拟器。没有安装到用户真机的步骤。
 - Windows x64 上用 PowerShell 运行 `(Start-Process .\AllLink.exe -ArgumentList '--smoke-test' -Wait -PassThru).ExitCode`，文件名按发布包调整。该测试使用独立的临时 WebView2 目录，不读取用户的配对密钥。返回 0 表示通过，1 表示未能加载或超时，2 表示场景状态错误，3 表示脚本运行失败，4 表示无法启动 WebView2。
-- `tests/native-scene.js` 由 Windows、iOS 模拟器和 macOS 测试复用。它会验证 10 个设备、观影后的灯光亮度和窗帘位置、电视开关、客厅插画与本地事件记录。浏览器验证只覆盖共享页面和 JS 逻辑，各平台仍须单独验收。
+- `tests/native-scene.js` 由 Windows、iOS 模拟器和 macOS 测试复用。它会验证 10 个设备、观影后的灯光亮度和窗帘位置、电视开关、客厅光影与本地事件记录。浏览器验证只覆盖共享页面和 JS 逻辑，各平台仍须单独验收。
 - 生成各端产物后运行 `python3 scripts/verify.py`，核对内置页面、APK、HAP、Windows 单文件运行库、iOS 工程资源及 macOS 包。结构检查无法替代真机运行。
 - 图标的 Lucide 许可见 `static/assets/icons.js`。

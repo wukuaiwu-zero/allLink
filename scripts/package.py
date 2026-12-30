@@ -17,11 +17,9 @@ def bundle():
         '<link rel="stylesheet" href="/static/home.css">',
         "<style>" + (WEB / "home.css").read_text(encoding="utf-8") + "</style>",
     )
-    html = html.replace(
-        "/static/assets/logo.svg",
-        "data:image/svg+xml;base64,"
-        + base64.b64encode((WEB / "assets/logo.svg").read_bytes()).decode(),
-    )
+    for name, mime in (("logo.svg", "image/svg+xml"), ("home.webp", "image/webp")):
+        payload = base64.b64encode((WEB / "assets" / name).read_bytes()).decode()
+        html = html.replace(f"/static/assets/{name}", f"data:{mime};base64,{payload}")
     html = re.sub(
         r'<script src="/static/([^"]+)"></script>',
         lambda m: (

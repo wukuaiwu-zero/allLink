@@ -1,8 +1,8 @@
 <resources>
     <style name="AllLinkTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">#DBEAFF</item>
-        <item name="android:navigationBarColor">#E6F5FA</item>
-        <item name="android:windowBackground">#DBEAFF</item>
+        <item name="android:statusBarColor">#F6F5F1</item>
+        <item name="android:navigationBarColor">#F6F5F1</item>
+        <item name="android:windowBackground">#F6F5F1</item>
     </style>
 </resources>

@@ -16,148 +16,50 @@ const optics = (() => {
   let light = [-2000, -2000];
   const motion = new Set();
   const liquid = () => finish === 'liquid' && !minimal.matches;
-  const paneSelector =
-    '#rail, #top .round, #top .chip, #view .hero, #view .card, #view .scene, #view .panel, #view .empty, #view .tabs, #nav .lens, #view .lens';
+  const photo = document.getElementById('interior-photo');
+  const paneSelector = '#rail, #nav .lens, .hero .ask, .landing #tools .round';
+  photo.addEventListener('load', request);
 
-  // Draw one sharp, opaque backdrop. It is both the visible wallpaper and the
-  // optical sampler. No screenshots, device names or DOM text enter the texture.
+  // Match the centered object-fit: cover used for the offline photograph.
+  // Moving a lens or scrolling only changes the sampling window.
+  function photoRect() {
+    if (!photo.isConnected || !photo.naturalWidth || photo.hidden) return null;
+    const { x, y, width, height } = photo.getBoundingClientRect();
+    const scale = Math.max(width / photo.naturalWidth, height / photo.naturalHeight);
+    const w = photo.naturalWidth * scale,
+      h = photo.naturalHeight * scale;
+    return [x + (width - w) / 2, y + (height - h) / 2, w, h];
+  }
+
+  // Only the floating navigation uses this texture. Device labels and
+  // household data never enter the WebGL or native tab bar sampler.
   function paintWall() {
     const ctx = wall.getContext('2d', { alpha: false });
     const w = wall.width,
       h = wall.height;
-    const color = (a, b) => (dark ? b : a);
-    const path = (points, fill, stroke, weight = 1) => {
-      ctx.beginPath();
-      ctx.moveTo(points[0] * w, points[1] * h);
-      for (let i = 2; i < points.length; i += 6) {
-        ctx.bezierCurveTo(
-          points[i] * w,
-          points[i + 1] * h,
-          points[i + 2] * w,
-          points[i + 3] * h,
-          points[i + 4] * w,
-          points[i + 5] * h,
-        );
-      }
-      if (fill) {
-        ctx.fillStyle = fill;
-        ctx.fill();
-      }
-      if (stroke) {
-        ctx.lineWidth = weight;
-        ctx.strokeStyle = stroke;
-        ctx.stroke();
-      }
-    };
-    function gradient(x, y, X, Y, stops) {
-      const g = ctx.createLinearGradient(x * w, y * h, X * w, Y * h);
-      for (const [offset, day, night] of stops) g.addColorStop(offset, color(day, night));
-      return g;
-    }
-    ctx.fillStyle = gradient(0.25, 0, 0.65, 1, [
-      [0, '#9cd6ff', '#112f69'],
-      [0.31, '#deedff', '#152443'],
-      [0.55, '#9adaef', '#103e5c'],
-      [0.84, '#a1aafa', '#342a6b'],
-      [1, '#f4c9ed', '#412857'],
-    ]);
+    const paper = dark ? '#191a19' : '#f6f5f1';
+    ctx.fillStyle = paper;
     ctx.fillRect(0, 0, w, h);
-    function pool(cx, cy, rx, ry, tint) {
-      ctx.save();
-      ctx.translate(cx * w, cy * h);
-      ctx.scale(rx * w, ry * h);
-      let g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-      g.addColorStop(0, tint);
-      g.addColorStop(1, tint + '00');
-      ctx.fillStyle = g;
-      ctx.fillRect(-1, -1, 2, 2);
-      ctx.restore();
+    // Pearl highlights are confined to the strip behind the tab bar.
+    const strip = Math.min(h, Math.ceil((h / wall.clientHeight) * 112));
+    ctx.save();
+    if (wall.clientWidth <= 760) {
+      ctx.translate(0, h);
+      ctx.scale(1, -1);
     }
-    pool(0.89, 0.09, 0.55, 0.78, color('#c7a6ff', '#441e8c'));
-    pool(0.05, 0.84, 0.65, 0.7, color('#8bf3e6', '#037376'));
-    pool(0.86, 0.92, 0.47, 0.39, color('#ffd6b8', '#883f58'));
-    const edge = color('#ffffffb8', '#aadfff7a'),
-      fine = color('#ffffff91', '#b3deff47');
-    const unit = Math.min(w / 500, h / 600);
-    // Translucent folded ribbons provide sharp continuous contours that can be
-    // followed from the exposed background through each lens and out again.
-    path(
-      [-0.08, 0.56, 0.22, 0.41, 0.14, -0.08, 0.72, -0.07, 0.28, 0.03, 0.38, 0.45, -0.08, 0.7],
-      gradient(0.13, 0.13, 0.33, 0.34, [
-        [0, '#529afa64', '#3077fe68'],
-        [0.52, '#fcffff9e', '#75ccff4a'],
-        [1, '#5480ea00', '#28368200'],
-      ]),
-      edge,
-      1.1 * unit,
-    );
-    path([-0.08, 0.61, 0.29, 0.39, 0.13, -0.05, 0.74, -0.07], null, fine, 0.65 * unit);
-    path(
-      [
-        -0.16, 0.84, 0.23, 0.81, 0.23, 0.22, 0.79, 0.42, 1.07, 0.52, 1.12, 0.18, 1.16, 0.1, 0.9, 1.18, 0.47,
-        0.16, -0.16, 0.95,
-      ],
-      gradient(0.23, 0.49, 0.87, 0.8, [
-        [0, '#2077f725', '#0a82c135'],
-        [0.28, '#4385ffb8', '#1366e8be'],
-        [0.52, '#c1e7ff9c', '#1faff180'],
-        [0.76, '#855bed88', '#8731ddba'],
-        [1, '#ffbdc166', '#f588582f'],
-      ]),
-      edge,
-      1.25 * unit,
-    );
-    path(
-      [-0.18, 0.94, 0.18, 0.89, 0.32, 0.34, 0.64, 0.44, 0.9, 0.52, 0.99, 0.4, 1.06, 0.18],
-      null,
-      fine,
-      0.8 * unit,
-    );
-    path(
-      [
-        -0.1, 0.89, 0.32, 0.83, 0.34, 0.34, 0.73, 0.49, 0.95, 0.57, 1.05, 0.32, 1.12, 0.1, 1.04, 0.72, 0.82,
-        0.58, 0.64, 0.54, 0.24, 0.44, 0.37, 0.88, -0.1, 0.99,
-      ],
-      gradient(0.15, 0.56, 0.82, 0.66, [
-        [0, '#d0ffff63', '#42d9f91a'],
-        [0.3, '#ffffff89', '#84def870'],
-        [0.58, '#efffff51', '#a8dfff26'],
-        [1, '#ecdbffb0', '#622efe54'],
-      ]),
-      fine,
-      0.85 * unit,
-    );
-    path(
-      [-0.1, 0.74, 0.33, 0.48, 0.65, 1.19, 1.13, 0.44, 1.01, 1.12, 0.2, 1.1, -0.1, 0.74],
-      gradient(0.48, 0.69, 0.46, 0.985, [
-        [0, '#fffcff85', '#4acaf294'],
-        [0.12, '#c7ffff7d', '#36f5df30'],
-        [0.52, '#7898ff70', '#113891c9'],
-        [0.88, '#ffcede75', '#8374f558'],
-        [1, '#fff9f56b', '#f6cda63d'],
-      ]),
-      edge,
-      1.05 * unit,
-    );
-    path(
-      [-0.1, 1.12, 0.15, 0.82, 0.65, 1.15, 1.1, 0.7, 0.71, 1.3, 0.22, 0.93, -0.1, 1.12],
-      gradient(0.41, 0.87, 0.6, 1.09, [
-        [0, '#398bec73', '#0780a646'],
-        [0.5, '#ffffff72', '#419deb55'],
-        [1, '#9b68ff55', '#4f41c25a'],
-      ]),
-      fine,
-      1.5 * unit,
-    );
-    for (let i = 1; i <= 3; i++) {
-      const s = i * i * 0.006;
-      path(
-        [-0.1, 0.74 + s, 0.33, 0.48 + s, 0.65, 1.19 + s, 1.13, 0.44 + s],
-        null,
-        fine,
-        unit * (i === 1 ? 1 : 0.5),
-      );
-    }
+    const light = ctx.createLinearGradient(0, 0, w, strip);
+    const palette = dark
+      ? ['#272623', '#4b4336', '#222322', '#363735', '#23221f']
+      : ['#f7f6f1', '#e7dcca', '#fdfbf8', '#e2e4e1', '#f6f5f1'];
+    palette.forEach((color, i) => light.addColorStop(i / (palette.length - 1), color));
+    ctx.fillStyle = light;
+    ctx.fillRect(0, 0, w, strip);
+    const fade = ctx.createLinearGradient(0, 0, 0, strip);
+    fade.addColorStop(0, paper + '32');
+    fade.addColorStop(1, paper);
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, w, strip);
+    ctx.restore();
   }
 
   // CSS pixels correspond to the library's dp. The LIQUID profile is
@@ -177,9 +79,10 @@ const optics = (() => {
     varying vec2 local;
     uniform sampler2D wall;
     uniform vec2 size, light;
-    uniform vec4 pane;
+    uniform vec4 pane, sourceRect;
+    uniform float gain;
     uniform float radius, dark, pixel, fadeEnd;
-    vec3 atPoint(vec2 p){return texture2D(wall,p/size).rgb;}
+    vec3 atPoint(vec2 p){return texture2D(wall,(p-sourceRect.xy)/sourceRect.zw).rgb*gain;}
     float heightAt(float depth,float b){
       float inner=1.-pow(clamp(depth/b,0.0001,1.),.7142857);
       return sqrt(max(1.-inner*inner,0.));
@@ -243,24 +146,31 @@ const optics = (() => {
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
     const u = {};
-    for (const name of ['size', 'light', 'dark', 'pane', 'radius', 'pixel', 'fadeEnd'])
+    for (const name of ['size', 'light', 'dark', 'pane', 'radius', 'pixel', 'fadeEnd', 'gain', 'sourceRect'])
       u[name] = gl.getUniformLocation(program, name);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const corner = gl.getAttribLocation(program, 'corner');
     gl.enableVertexAttribArray(corner);
     gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
-      gl.texParameteri(gl.TEXTURE_2D, name, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    function texture() {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+        gl.texParameteri(gl.TEXTURE_2D, name, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      return tex;
+    }
+    const backdrop = texture();
+    let interior;
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     return {
       kind: 'webgl',
       upload() {
         gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.bindTexture(gl.TEXTURE_2D, backdrop);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, wall);
       },
       draw(rects, w, h) {
@@ -269,7 +179,14 @@ const optics = (() => {
         gl.uniform2f(u.light, ...light);
         gl.uniform1f(u.dark, dark ? 1 : 0);
         gl.uniform1f(u.pixel, w / canvas.width);
-        for (const [x, y, a, b, r, fade] of rects) {
+        for (const [x, y, a, b, r, fade, room] of rects) {
+          if (room && !interior) {
+            interior = texture();
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, photo);
+          }
+          gl.bindTexture(gl.TEXTURE_2D, room ? interior : backdrop);
+          gl.uniform4f(u.sourceRect, ...(room || [0, 0, w, h]));
+          gl.uniform1f(u.gain, room ? (dark ? 0.61 : 0.85) : 1);
           gl.uniform4f(u.pane, x, y, a, b);
           gl.uniform1f(u.radius, r);
           gl.uniform1f(u.fadeEnd, fade);
@@ -294,7 +211,7 @@ const optics = (() => {
       draw(rects, w, h) {
         ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
         ctx.clearRect(0, 0, w, h);
-        for (const [x, y, a, b, r, fade] of rects) {
+        for (const [x, y, a, b, r, fade, room] of rects) {
           ctx.save();
           ctx.beginPath();
           ctx.rect(0, 0, w, fade);
@@ -315,7 +232,14 @@ const optics = (() => {
             const pull = Math.min(14, Math.min(a, b) * 0.55) * Math.pow(1 - depth / 5, 2);
             const zoomX = 1.08 + pull / a,
               zoomY = 1.08 + pull / b;
-            ctx.drawImage(wall, x * (1 - zoomX), y * (1 - zoomY), w * zoomX, h * zoomY);
+            const [left, top, width, height] = room || [0, 0, w, h];
+            ctx.drawImage(
+              room ? photo : wall,
+              x + (left - x) * zoomX,
+              y + (top - y) * zoomY,
+              width * zoomX,
+              height * zoomY,
+            );
           }
           ctx.restore();
         }
@@ -376,7 +300,6 @@ const optics = (() => {
       }
       wallKey = key;
     }
-    if (!liquid()) return;
     const rects = [];
     const rail = document.getElementById('rail');
     const cut =
@@ -389,13 +312,17 @@ const optics = (() => {
     // without device labels appearing behind the navigation labels.
     const main = document.querySelector('main');
     if (w <= 760) main.style.setProperty('--cut', cut - main.getBoundingClientRect().top + 'px');
+    if (!liquid()) return;
+    const room = photoRect();
     for (const el of nodes) {
+      const nav = rail.contains(el);
+      if (!nav && (!room || (w > 760 && !el.matches('.ask')))) continue;
       const { x, y, width, height } = el.getBoundingClientRect();
       if (!width || !height || y > h || y + height < 0 || x > w || x + width < 0) continue;
       const a = width * 0.5,
         b = height * 0.5;
       const radius = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, a, b);
-      rects.push([x + a, y + b, a, b, radius, rail.contains(el) ? h + 30 : cut]);
+      rects.push([x + a, y + b, a, b, radius, nav ? h + 30 : cut, nav ? null : room]);
     }
     gpu.draw(rects, w, h);
     if (motion.size) request();

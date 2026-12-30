@@ -79,11 +79,12 @@ public final class MainActivity extends Activity {
                     GlassConfig.INSTANCE.setTheme(dark, surface);
                     tabs.setSelectedIndex(index);
                     showTabs = visible;
-                    int statusColor = dark ? 0xff121f37 : 0xffdbeaff;
+                    boolean home = index == 0;
+                    int statusColor = home ? 0xff30251c : (dark ? 0xff191a19 : 0xfff6f5f1);
                     getWindow().setStatusBarColor(statusColor);
-                    getWindow().setNavigationBarColor(dark ? 0xff132639 : 0xffe6f5fa);
+                    getWindow().setNavigationBarColor(dark ? 0xff191a19 : 0xfff6f5f1);
                     getWindow().getDecorView().setSystemUiVisibility(dark ? 0 :
-                        View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                        (home ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
                     refreshTabs();
                 } finally {
                     syncing = false;
@@ -159,7 +160,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         browser = new WebView(this);
-        browser.setBackgroundColor(0xffdbeaff);
+        browser.setBackgroundColor(0xfff6f5f1);
         WebSettings options = browser.getSettings();
         options.setJavaScriptEnabled(true);
         options.setDomStorageEnabled(true);

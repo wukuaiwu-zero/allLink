@@ -9,7 +9,7 @@
   if (!text('light.living_room_main').includes('15%')) return 'light failed';
   if (!text('cover.curtain').includes('开合 0%')) return 'curtain failed';
   if (!text('switch.tv').includes('已开启')) return 'tv failed';
-  if (document.querySelector('#al-film')?.getAttribute('opacity') !== '1') return 'illustration failed';
+  if (document.querySelector('#al-film')?.style.opacity !== '1') return 'room lighting failed';
   const saved = JSON.parse(localStorage.getItem('alllink.demo'));
   return saved?.events[0]?.message?.includes('观影') ? 'PASS' : 'storage failed';
 })();

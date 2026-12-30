@@ -37,7 +37,7 @@ data class GlassTabItem(val label: String, val icon: GlassIconType)
 /**
  * `GlassTabBar` (Navigate) — matches `glass-tab-bar.tsx` + `glass-tab-bar-motion.ts`:
  * - Resting selection is a quiet flat pill inside the frosted floating bar (`bg-black/[0.075]` light,
- *   `dark:bg-black/[0.34]` dark, `#0055B3` / `#7AC0FF` active accent) — NEVER punches through to raw page text!
+ *   `dark:bg-black/[0.34]` dark, `#28231E` / `#FFD392` active accent) — NEVER punches through to raw page text!
  * - Pressing or dragging lifts the selection (`hang = 0.22s` minimum hold) into an overhanging clear
  *   magnifying lens (`+16dp` lift, `magnify = 0.16`, velocity squash/stretch) that bends the bar & tab icons/labels!
  * - Dragging inside or past any edge pulls and stretches the entire bar in 2D (`pullX` & `pullY`) with rubber-band resistance.
@@ -352,8 +352,8 @@ class GlassTabBar @JvmOverloads constructor(
             targetCanvas.drawRoundRect(pillRect, pillHh, pillHh, pillPaint)
         }
 
-        // 3. Tab icons & labels (`#0055B3` light / `#7AC0FF` dark per `glass-tab-bar.tsx:482`)
-        val accentCol = if (p.isDark) Color.parseColor("#7AC0FF") else Color.parseColor("#0055B3")
+        // 3. Match the AllLink navigation palette.
+        val accentCol = if (p.isDark) Color.parseColor("#FFD392") else Color.parseColor("#28231E")
         val inactiveCol = withAlpha(p.text, if (p.isDark) 0.68f else 0.62f)
         val rowIn = dp(8f) * sx
         val segW = (barW * sx - rowIn * 2f) / items.size.coerceAtLeast(1)

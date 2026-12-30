@@ -48,7 +48,7 @@
   function applyTheme() {
     const dark = isDark();
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    $('meta[name="theme-color"]').content = dark ? '#121f37' : '#dbeaff';
+    $('meta[name="theme-color"]').content = dark ? '#191a19' : '#f6f5f1';
     const toggle = $('[data-do="theme:toggle"]');
     if (toggle) toggle.outerHTML = themeButton();
     optics.configure(finish, dark);
@@ -310,16 +310,18 @@
     if (d.domain === 'cover') return isOn(d) ? 'close_cover' : 'open_cover';
     return isOn(d) ? 'turn_off' : 'turn_on';
   }
-  function card(d) {
-    const [i, tone] = d.entity_id === 'switch.tv' ? ['tv', 'coral'] : types[d.domain] || ['radio', 'blue'];
+  const deviceIcons = { 'switch.tv': 'tv', 'light.bedside': 'lamp', 'light.desk_lamp': 'lamp-desk' };
+  function card(d, index) {
+    const [i, tone] = types[d.domain] || ['radio', 'blue'];
     const a = toggleAction(d),
       canToggle = !broken(d) && d.capabilities.includes(a) && d.domain !== 'scene';
     const enabled = isOn(d),
       action = `role="switch" aria-checked="${enabled}" aria-label="${escape(d.name)}开关" ${offline ? 'disabled' : ''}`;
     const deviceIcon =
-      d.domain === 'sensor' && d.attributes.device_class === 'temperature' ? 'thermometer' : i;
+      deviceIcons[d.entity_id] ||
+      (d.domain === 'sensor' && d.attributes.device_class === 'temperature' ? 'thermometer' : i);
     return `<article class="card ${enabled ? 'active' : ''}">
-    <div class="between">${symbol(deviceIcon, enabled || !known(d) ? tone : '')}
+    <div class="between">${artwork.device(deviceIcon, index) || symbol(deviceIcon, enabled || !known(d) ? tone : '')}
       ${canToggle ? button('<span class="thumb"></span>', 'toggle:' + d.entity_id, 'switch', action) : '<span class="tag">' + (broken(d) ? '离线' : known(d) ? '控制' : '只读') + '</span>'}
     </div>
     ${button(`<strong>${escape(d.name)}</strong><small>${escape(d.room)} · ${escape(deviceState(d))}</small>`, 'device:' + d.entity_id, 'devOpen')}
@@ -328,41 +330,76 @@
   function hero() {
     const now = new Date(),
       h = now.getHours();
-    const date = now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' });
+    const date =
+      now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' }) +
+      '  ·  ' +
+      now.toLocaleDateString('zh-CN', { weekday: 'long' });
     const greet = h < 6 ? '夜深了' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好';
-    const devices = data.devices.filter(d => d.domain !== 'scene');
-    const count = devices.filter(d => isOn(d) && known(d)).length;
+    const devices = data.devices.filter(d => d.domain !== 'scene' && !broken(d));
+    // Only pair readings from the living room. Never present the thermostat
+    // set point or measurements from other rooms as the current conditions.
+    const living = devices.filter(d => d.room === '客厅');
+    const sensor = type =>
+      living.find(
+        d =>
+          d.domain === 'sensor' &&
+          d.attributes.device_class === type &&
+          String(d.state).trim() &&
+          Number.isFinite(Number(d.state)),
+      );
+    const climate = living.find(
+      d => d.domain === 'climate' && Number.isFinite(d.attributes.current_temperature),
+    );
+    const temp = sensor('temperature');
+    const humidity = sensor('humidity');
+    const reading = value => Number(Number(value).toFixed(1));
+    const stat = (key, label, value, unit) =>
+      `<span class="stat"><strong>${escape(value)}<span>${escape(unit)}</span></strong><span>${icon(key)}${label}</span></span>`;
+    const values = [
+      temp || climate
+        ? stat(
+            'thermometer',
+            '客厅温度',
+            reading(temp?.state ?? climate.attributes.current_temperature),
+            (temp || climate).attributes.unit_of_measurement || '°C',
+          )
+        : '',
+      humidity
+        ? stat('droplet', '相对湿度', reading(humidity.state), humidity.attributes.unit_of_measurement || '%')
+        : '',
+      stat('radio', '在线设备', devices.length, '台'),
+    ];
     return `<section class="hero">
-    <div class="heroArt" aria-hidden="true">${livingRoom}</div>
-    <div class="heroIntro"><span class="date">${date}</span><h2>${greet}</h2>
-    <div class="heroStats"><span class="stat">${icon('radio')}${devices.filter(d => !broken(d)).length} 台在线</span><span class="stat">${icon('power')}${count} 台开启</span></div>
-    ${button(icon('sparkles') + '问问管家' + icon('chevron-right'), 'go:assistant', 'ask')}</div>
+      <div class="interior" aria-hidden="true"><div id="al-dusk"></div><div id="al-glow"></div><div id="al-cool"></div><div id="al-film"></div></div>
+      <div class="heroIntro"><div class="date">${date}</div><h1>${greet}</h1></div>
+      <div class="heroStats">${values.join('')}</div>
+      ${button(icon('sparkles') + '问问管家', 'go:assistant', 'ask')}
     </section>`;
   }
+  const photo = $('#interior-photo');
   function paintRoom() {
     if (!$('#al-film')) return;
-    const values = data.devices.filter(d => d.room === '客厅');
-    const get = type => values.find(d => d.domain === type && !broken(d));
-    const curtain = get('cover'),
-      bulb = get('light'),
-      ac = get('climate'),
-      tv = values.find(d => d.entity_id === 'switch.tv' || d.domain === 'media_player');
+    $('.interior').prepend(photo);
+    photo.hidden = false;
+    const values = data.devices.filter(d => d.room === '客厅' && !broken(d));
+    const curtain = values.find(d => d.domain === 'cover');
+    const bulb = values.find(d => d.domain === 'light');
+    const ac = values.find(d => d.domain === 'climate');
+    const tv = values.find(d => d.entity_id === 'switch.tv' || d.domain === 'media_player');
     const position = curtain ? (curtain.attributes.current_position ?? (isOn(curtain) ? 100 : 0)) : 100;
     const shine = bulb && isOn(bulb) ? (bulb.attributes.brightness ?? 100) / 100 : 0;
-    const opacity = {
-      film: tv && isOn(tv) ? 1 : 0,
-      cool: ac && isOn(ac) ? 1 : 0,
-      glow: Math.sqrt(shine),
-      sun: position / 100,
-      dusk: (1 - position / 100) * (0.71 - 0.47 * shine),
-    };
-    for (const [key, val] of Object.entries(opacity)) $('#al-' + key).setAttribute('opacity', String(val));
-    $('#al-curtainleft').setAttribute('transform', `translate(${-1.2 * position} 0)`);
-    $('#al-curtainright').setAttribute('transform', `translate(${1.2 * position} 0)`);
+    $('#al-film').style.opacity = tv && isOn(tv) ? 1 : 0;
+    $('#al-cool').style.opacity = ac?.state === 'cool' ? 1 : 0;
+    $('#al-glow').style.opacity = shine;
+    $('#al-dusk').style.opacity = (1 - position / 100) * (1 - 0.4 * shine);
   }
   function quick(s, i) {
     return button(
-      symbol(s.icon, colors[i % colors.length]) + escape(s.name) + icon('play'),
+      (artwork.scene(s.icon) || symbol(s.icon, colors[i % colors.length])) +
+        '<span>' +
+        escape(s.name) +
+        '</span>' +
+        icon('play'),
       'run:' + s.id,
       'scene' + (active === s.id ? ' running' : ''),
       offline ? 'disabled' : '',
@@ -376,8 +413,8 @@
       hero() +
       `<div class="sectionTitle"><h2>快捷场景</h2>${button('管理场景' + icon('chevron-right'), 'go:scenes', 'link')}</div>
     ${data.scenes.length ? '<div class="sceneGrid">' + data.scenes.slice(0, 4).map(quick).join('') + '</div>' : button(icon('plus') + '创建第一个场景', 'create', 'neutral full')}
-    <div class="sectionTitle"><h2>我的设备 <small>${list.length}</small></h2>${button(icon('refresh-cw') + '刷新', 'refresh', 'link')}</div>
-    <div class="tabs rooms" aria-label="房间">${['', ...rooms].map(r => button(escape(r || '全部'), 'filter:' + r, r === room ? 'selected' : '', 'aria-pressed="' + (r === room) + '"')).join('')}</div>
+    <div class="deviceHead"><div class="sectionTitle"><h2>我的设备 <small>${list.length}</small></h2>${button(icon('refresh-cw') + '刷新', 'refresh', 'link')}</div>
+    <div class="tabs rooms" aria-label="房间">${['', ...rooms].map(r => button(escape(r || '全部'), 'filter:' + r, r === room ? 'selected' : '', 'aria-pressed="' + (r === room) + '"')).join('')}</div></div>
     ${list.length ? '<div class="grid">' + list.map(card).join('') + '</div>' : noDevice('暂无可用设备，检查中枢的接入配置后刷新')}`
     );
   }
@@ -484,7 +521,7 @@
       (data.scenes
         .map(
           (s, i) => `<div class="panel">
-      <div class="row">${symbol(s.icon, colors[i % colors.length])}
+      <div class="row">${artwork.scene(s.icon) || symbol(s.icon, colors[i % colors.length])}
       <div class="grow"><h3>${escape(s.name)}</h3><small>${s.actions.length} 项操作 · ${s.time ? '每天 ' + escape(s.time) : '手动执行'}</small></div>
       ${round('pencil', 'edit:' + s.id, '编辑' + escape(s.name))}${button(icon('play') + '执行', 'run:' + s.id, 'primary', offline ? 'disabled' : '')}</div>
       <div class="row wrap">${s.actions.map(a => `<span class="tag">${escape(describe(a))}</span>`).join('')}</div></div>`,
@@ -720,7 +757,7 @@
         .join('')}</div>
     </div></div>
     <div class="sectionTitle"><h2>关于 AllLink</h2></div>
-    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.2 · Liquid Glass</small></div>
+    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.3 · Liquid Glass</small></div>
     <p class="sub">体验家庭演示客厅、卧室与书房。连接中枢后，以 Home Assistant 实际提供的设备能力为准。定时任务需要中枢保持运行。</p>
     ${link ? '' : button('恢复初始体验家庭', 'reset', 'neutral')}
     </div>`;
@@ -733,13 +770,16 @@
       )
       .join('');
     const status = !link ? '体验家庭' : offline ? '连接中断' : data.mode === 'mock' ? '模拟中枢' : '中枢在线';
-    $('#railBottom').innerHTML = button(
-      `<span class="box">${icon('router')}</span><span><strong>${status}</strong>${link ? '管理连接' : '连接中枢'}</span>`,
+    document.body.dataset.page = page;
+    const landing = page === 'home' && !offline;
+    document.body.classList.toggle('landing', landing);
+    const household = button(
+      icon('house') + escape(status) + icon('chevron-down'),
       'connect',
-      '',
+      'chip ' + (offline ? 'bad' : ''),
     );
-    $('#top').innerHTML = `<h1><img src="${$('.word img').getAttribute('src')}" alt="">${pages[page][0]}</h1>
-    <div class="badges">${button(status, 'connect', 'chip ' + (offline ? 'bad' : !link || data.mode === 'mock' ? 'test' : ''))}${themeButton()}${round('history', 'go:activity', '查看动态')}</div>`;
+    $('#tools').innerHTML =
+      household + (landing ? round('sparkles', 'go:assistant', '问问管家') : '') + themeButton();
     const fail =
       offline && page !== 'settings'
         ? `<div class="panel error stack"><h3>中枢未连接</h3><p>${escape(lastError || '正在尝试连接…')}</p><div class="row">${button('重试', 'refresh', 'primary')}${button('连接设置', 'connect')}</div></div>`
@@ -747,7 +787,8 @@
     const target = { home, scenes: sceneList, activity: historyPage, assistant, settings: settingsPage }[
       page
     ];
-    $('#view').innerHTML = fail || (data || page === 'settings' ? target() : '');
+    const heading = landing ? '' : '<h1>' + pages[page][0] + '</h1>';
+    $('#view').innerHTML = heading + (fail || (data || page === 'settings' ? target() : ''));
     paintRoom();
     glassUI.settle(previous);
     syncChrome();
