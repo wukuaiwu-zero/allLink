@@ -20,9 +20,15 @@ case "${1:-simulator}" in
     ;;
 esac
 xcrun --sdk "$sdk" --show-sdk-path >/dev/null
-xcodebuild -project clients/ios/AllLink.xcodeproj -scheme AllLink -configuration "$configuration" \
+mkdir -p build/ios
+if ! xcodebuild -project clients/ios/AllLink.xcodeproj -scheme AllLink -configuration "$configuration" \
   -destination "generic/platform=$platform" -derivedDataPath "$PWD/build/ios" \
-  CODE_SIGNING_ALLOWED=NO build
+  CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "build/ios/$sdk.log"; then
+  if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+    awk '/error:/ && count++ < 8 {print "::error::" $0}' "build/ios/$sdk.log"
+  fi
+  exit 1
+fi
 app="build/ios/Build/Products/$configuration-$sdk/AllLink.app"
 test -x "$app/AllLink"
 cmp clients/ios/AllLink.html "$app/AllLink.html"

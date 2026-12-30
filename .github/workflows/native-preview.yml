@@ -13,18 +13,24 @@ on:
       - "scripts/ios*.sh"
       - "scripts/package.py"
       - "tests/native-scene.js"
+      - "tests/scan-package.swift"
 
 permissions:
   contents: read
 
 jobs:
   ios:
-    runs-on: macos-15
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify scan archive with two rooms and camera poses
+        run: |
+          swiftc clients/ios/ScanPackage.swift tests/scan-package.swift -o "$RUNNER_TEMP/scan-fixture"
+          "$RUNNER_TEMP/scan-fixture" "$RUNNER_TEMP/scan.zip"
+          unzip -t "$RUNNER_TEMP/scan.zip"
       - name: Build unsigned iPhone app
         run: scripts/ios.sh device
       - name: Archive unsigned device build
@@ -36,7 +42,7 @@ jobs:
           name: AllLink-iPhone-unsigned
           path: AllLink-iPhone-unsigned.zip
           if-no-files-found: error
-      - name: Launch on iPhone simulator and run movie scene
+      - name: Verify movie scene and scan library on iPhone simulator
         run: scripts/ios-smoke.sh
       - name: Archive simulator app
         run: |

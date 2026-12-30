@@ -1,4 +1,4 @@
-# AllLink 0.1.6 · 家庭中枢预览版
+# AllLink 0.1.7 · 家庭中枢预览版
 
 在一个仓库里维护五个平台的客户端、一个家庭中枢和一套中文界面。客户端使用各系统的 WebView 加载内置页面。首次打开就是可操作的体验家庭，离线演示无需安装 Python、配置大模型或提供厂商账号。
 
@@ -117,7 +117,7 @@ python agents/pc_agent.py --hub ws://192.168.1.10:8000 --id windows-pc --name "�
 
 ### 两个鸿蒙构建目标
 
-- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.6。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
+- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.7。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
 - `scripts/openharmony.sh` 在临时目录用同一套 ArkTS 和页面，针对 OpenHarmony 的 default 和 tablet 设备配置执行 Hvigor Release 构建。这个额外的未签名 HAP 仅用于 OpenHarmony 开发验证。它不能作为零售版 HarmonyOS 手机的安装包。
 - OpenHarmony 构建测试使用 macOS ARM64 版 5.0.3.135 公共 SDK、Node 22、JDK 17 和 Hvigor 5.15.5。环境变量 `OHOS_BASE_SDK_HOME` 指向包含 `15/ets`、`15/js`、`15/native`、`15/toolchains`、`15/previewer` 的完整 SDK 根目录，`HVIGOR_MODULES` 指向已安装 `@ohos/hvigor` 与 `@ohos/hvigor-ohos-plugin` 的 node_modules 目录。构建结果在 `build/oh/AllLink-unsigned.hap`，脚本会检查内置页面和字节码入口。
 

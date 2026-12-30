@@ -38,11 +38,14 @@ SIMCTL_CHILD_ALLLINK_SMOKE=1 xcrun simctl launch "$device" "$bundle"
 for i in {1..60}; do
   if [[ -f "$result" ]]; then
     cat "$result"
-    grep -qx 'PASS' "$result"
+    if ! grep -qx 'PASS' "$result"; then
+      echo "::error::iOS smoke test failed. $(head -1 "$result")"
+      exit 1
+    fi
     xcrun simctl io "$device" screenshot build/ios/smoke.png
     exit 0
   fi
   sleep 1
 done
-echo 'iOS scene test did not report a result within 60s.' >&2
+echo '::error::iOS scene test did not report a result within 60s.' >&2
 exit 1

@@ -1,8 +1,10 @@
+#if !targetEnvironment(simulator)
 import ARKit
 import AVFoundation
 import CoreImage
 import ImageIO
 import RoomPlan
+#endif
 import UIKit
 import WebKit
 
@@ -39,7 +41,11 @@ private extension UIViewController {
 final class ScanLibrary: UITableViewController {
     private var entries: [(URL, ScanPackage)] = []
     private var exporting = false
+    #if targetEnvironment(simulator)
+    private let supported = false
+    #else
     private let supported = RoomCaptureSession.isSupported
+    #endif
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -111,6 +117,7 @@ final class ScanLibrary: UITableViewController {
             share(entries[indexPath.row].0)
             return
         }
+        #if !targetEnvironment(simulator)
         guard supported else { return }
         Task {
             guard await AVCaptureDevice.requestAccess(for: .video) else {
@@ -122,6 +129,7 @@ final class ScanLibrary: UITableViewController {
             controller.modalPresentationStyle = .fullScreen
             present(controller, animated: true)
         }
+        #endif
     }
 
     override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
@@ -165,6 +173,7 @@ final class ScanLibrary: UITableViewController {
     }
 }
 
+#if !targetEnvironment(simulator)
 private extension ScanRoom {
     init(capture: CapturedRoom, id: String, name: String, photos: [ScanPhoto]) {
         func element(_ key: UUID, _ kind: String, _ matrix: simd_float4x4,
@@ -215,7 +224,7 @@ private final class RoomScanner: UIViewController, RoomCaptureViewDelegate {
     private var photos = [ScanPhoto]()
     private var staging: URL { FileManager.default.temporaryDirectory.appendingPathComponent(roomID) }
     private var canContinue: Bool {
-        if #available(iOS 17.0, *) { return true }
+        if #available(iOS 17.0, *) { return project.rooms.count < 64 }
         return false
     }
 
@@ -293,6 +302,10 @@ private final class RoomScanner: UIViewController, RoomCaptureViewDelegate {
     }
 
     @objc private func snapshot() {
+        guard photos.count < 512 else {
+            status.text = "本间已拍 512 张，请完成本间后继续。"
+            return
+        }
         guard phase == .capturing, let frame = capture.captureSession.arSession.currentFrame,
               case .normal = frame.camera.trackingState else {
             status.text = "正在定位，请慢慢移动后再拍照"
@@ -414,3 +427,4 @@ private final class RoomScanner: UIViewController, RoomCaptureViewDelegate {
         } else { finish(); dismiss(animated: true) }
     }
 }
+#endif
