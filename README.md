@@ -1,6 +1,18 @@
-# AllLink 0.1.0 · 家庭中枢预览版
+# AllLink 0.1.1 · 家庭中枢预览版
 
 在一个仓库里维护五个平台的客户端、一个家庭中枢和一套中文界面。客户端使用各系统的 WebView 加载内置页面。首次打开就是可操作的体验家庭，离线演示无需安装 Python、配置大模型或提供厂商账号。
+
+## 版本维护
+
+每轮改动按补丁版本递增一次。打包前执行 `python3 scripts/version.py --bump`，同步各端版本、构建号和离线缓存，再运行 `python3 scripts/package.py`。用 `python3 scripts/version.py` 检查一致性。完成测试后提交并推送当前分支，构建产物留在仓库外。
+
+## Liquid Glass 外观
+
+点击右上角的月亮或太阳即可切换主题，也可以在「设置 → 外观」中选择「跟随系统」。设备开关、房间选择和面板开合采用弹簧动画，系统开启减少动态效果后会直接切换。主题偏好仅保存在本机。
+
+- Android 手机接入原生浮动导航，支持拖动选项。启用触摸探索或较大字体时使用带语义标签的网页导航。原生部分取自 liquid-glass-android 的 `c2c16d1`，源码与许可位于 `clients/android/app/src/main/java/dev/liquidglass/`。透明边缘允许点击穿透。
+- Windows 版从 liquid-glass-windows 的 `0f3e481` 引入 `GlassSpring.cs`，由 C# 计算动画曲线并交给 WebView2 播放，许可在 `clients/windows/LiquidGlass-LICENSE`。保留现有 WinForms 容器。
+- 共享界面使用 CSS 模糊、分层高光和 SVG 背景，其他平台在 `static/assets/glass.js` 中计算相同的弹簧曲线。两个库的 MIT 许可均随界面分发，无需引用本机的其他仓库。
 
 ## 三分钟体验
 
@@ -59,14 +71,14 @@ python agents/pc_agent.py --hub ws://192.168.1.10:8000 --id windows-pc --name "�
 | 平台 | 工程和构建方式 |
 | --- | --- |
 | macOS 13+ | `clients/macos` 使用 AppKit 和 WKWebView。在 Mac 执行 `scripts/macos.sh` 生成 `build/macos/AllLink.app`，同时支持 Intel 与 Apple Silicon。使用本地临时签名，未经公证。 |
-| Android 8+ | `clients/android` 使用 Java 和系统 WebView。JDK 17、Android SDK 34，在该目录执行 `./gradlew :app:assembleDebug`，产物在 `app/build/outputs/apk/debug/`。调试签名仅供试用。 |
+| Android 8+ | `clients/android` 使用 Java、Kotlin 和系统 WebView。JDK 17、Android SDK 34，在该目录执行 `./gradlew :app:assembleDebug`，产物在 `app/build/outputs/apk/debug/`。调试签名仅供试用。 |
 | Windows x64 | `clients/windows` 使用 WinForms 和 WebView2。安装 .NET 10 SDK 后执行 `dotnet publish clients/windows -c Release -o build/windows`。EXE 包含 .NET 运行库，系统需要 Edge WebView2 Runtime。 |
 | iOS 16+ | `clients/ios` 使用 UIKit 和 WKWebView。在安装 Xcode 和 iOS SDK 的 Mac 上打开 `AllLink.xcodeproj`，选择 AllLink 和模拟器运行。也可从仓库根目录执行 `scripts/ios.sh`。真机需配置开发团队、可用的 Bundle ID 和签名。 |
 | HarmonyOS | `clients/harmonyos` 使用 ArkTS Stage 和 ArkWeb，目标 API 15，最低 API 12。用 DevEco Studio 打开该目录，安装匹配的 SDK，同步项目，选择签名配置后构建和调试。在已配置 DevEco 的 Mac 上设置 `DEVECO_SDK_HOME` 和 `HVIGORW` 后也可运行 `scripts/harmonyos.sh`。 |
 
 ### 两个鸿蒙构建目标
 
-- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.0。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
+- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.1。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
 - `scripts/openharmony.sh` 在临时目录用同一套 ArkTS 和页面，针对 OpenHarmony 的 default 和 tablet 设备配置执行 Hvigor Release 构建。这个额外的未签名 HAP 仅用于 OpenHarmony 开发验证。它不能作为零售版 HarmonyOS 手机的安装包。
 - OpenHarmony 构建测试使用 macOS ARM64 版 5.0.3.135 公共 SDK、Node 22、JDK 17 和 Hvigor 5.15.5。环境变量 `OHOS_BASE_SDK_HOME` 指向包含 `15/ets`、`15/js`、`15/native`、`15/toolchains`、`15/previewer` 的完整 SDK 根目录，`HVIGOR_MODULES` 指向已安装 `@ohos/hvigor` 与 `@ohos/hvigor-ohos-plugin` 的 node_modules 目录。构建结果在 `build/oh/AllLink-unsigned.hap`，脚本会检查内置页面和字节码入口。
 

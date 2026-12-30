@@ -63,6 +63,7 @@ internal static class Program
                         }
                     };
                 }
+                await web.AddScriptToExecuteOnDocumentCreatedAsync(GlassMotion.Bootstrap());
                 web.Navigate(page);
             } catch (Exception e) {
                 status = 4;

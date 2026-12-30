@@ -1,4 +1,4 @@
-const livingRoom = `<svg viewBox="0 0 760 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+const livingRoom = `<svg viewBox="0 0 760 300" preserveAspectRatio="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="al-sky" x2="0" y2="1">
           <stop stop-color="#86b9c2"/><stop offset=".55" stop-color="#f9d8a4"/><stop offset="1" stop-color="#ffa371"/>
@@ -35,7 +35,7 @@ const livingRoom = `<svg viewBox="0 0 760 300" preserveAspectRatio="xMidYMid sli
       <path d="M370 219h390v9H370z" fill="#957966"/>
       <g clip-path="url(#al-window)">
         <rect x="34" width="328" height="228" fill="url(#al-sky)"/>
-        <circle cx="238" cy="80" r="43" fill="#fff3c7" opacity=".28"/><circle cx="238" cy="80" r="25" fill="#fff7d4"/>
+        <g id="al-sun-disc"><circle cx="238" cy="80" r="43" fill="#fff3c7" opacity=".28"/><circle cx="238" cy="80" r="25" fill="#fff7d4"/></g>
         <path d="M45 64q46-17 86-4t61 2M232 30q39-11 71 0t57-1" fill="none" stroke="#fff8dc" opacity=".5" stroke-width="3"/>
         <path d="M34 110l57-46 47 28 19-8 66 31 84-36 55 21v128H34" fill="#a5aaa0"/>
         <path d="M34 112l42-23 60 27 36-23 78 36 112-40v139H34" fill="#688f8c"/>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#f6f7f3">
+<meta name="theme-color" content="#dbeaff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>AllLink · 我的家</title>
 <link rel="apple-touch-icon" href="/static/assets/apple.png">
@@ -12,6 +12,27 @@
 <link rel="stylesheet" href="/static/home.css">
 </head>
 <body>
+<svg class="aurora" aria-hidden="true" viewBox="0 0 1280 900" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="ribbon" x1="0" x2=".8" y2=".5">
+      <stop stop-color="#fff" stop-opacity=".06"/>
+      <stop offset=".35" stop-color="#fff" stop-opacity=".78"/>
+      <stop offset=".68" stop-color="#c4dcff" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".72"/>
+    </linearGradient>
+    <linearGradient id="wave" x1=".2" y1=".2" x2=".5" y2=".75">
+      <stop stop-color="#fff" stop-opacity=".7"/>
+      <stop offset=".48" stop-color="#86adff" stop-opacity=".13"/>
+      <stop offset="1" stop-color="#edf6ff" stop-opacity=".08"/>
+    </linearGradient>
+  </defs>
+  <g stroke="url(#ribbon)" fill="url(#wave)" stroke-width="2">
+    <path d="M-40 530C370 324 240 -180 884 -43S981 95 1390 -44V960H-40Z"/>
+    <path d="M-40 701C282 705 320 319 718 424S1205 292 1364 126V960H-40Z"/>
+    <path d="M-40 826C463 444 720 1041 1336 399V960H-40Z"/>
+  </g>
+  <path fill="none" stroke="url(#ribbon)" stroke-width="1.2" d="M-40 834C443 460 735 1060 1336 407M-40 849C426 481 747 1080 1336 416"/>
+</svg>
 <aside id="rail">
   <div class="word"><img src="/static/assets/logo.svg" width="33" height="33" alt="">AllLink</div>
   <nav id="nav" aria-label="主导航"></nav>
@@ -26,6 +47,7 @@
 <script src="/static/assets/icons.js"></script>
 <script src="/static/assets/room.js"></script>
 <script src="/static/assets/sample.js"></script>
+<script src="/static/assets/glass.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

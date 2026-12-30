@@ -36,6 +36,28 @@
     activity: ['动态', 'history'],
     settings: ['设置', 'settings'],
   };
+  const systemDark = matchMedia('(prefers-color-scheme: dark)');
+  const themes = { system: '跟随系统', light: '浅色', dark: '深色' };
+  let theme = read('appearance', 'system');
+  if (!Object.prototype.hasOwnProperty.call(themes, theme)) theme = 'system';
+  const isDark = () => theme === 'dark' || (theme === 'system' && systemDark.matches);
+  const themeButton = () =>
+    round(isDark() ? 'sun' : 'moon', 'theme:toggle', isDark() ? '切换至浅色' : '切换至深色');
+  function applyTheme() {
+    const dark = isDark();
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    $('meta[name="theme-color"]').content = dark ? '#121f37' : '#dbeaff';
+    const toggle = $('[data-do="theme:toggle"]');
+    if (toggle) toggle.outerHTML = themeButton();
+    syncChrome();
+  }
+  function syncChrome() {
+    const bridge = window.AllLinkChrome;
+    if (!bridge || !$('#nav button')) return;
+    const native = glassUI.narrow.matches && bridge.supportsTabs();
+    document.body.classList.toggle('native-tabs', native);
+    bridge.update(Object.keys(pages).indexOf(page), native && $('#overlay').hidden, isDark());
+  }
   const types = {
     light: ['lightbulb', 'gold'],
     cover: ['blinds', 'purple'],
@@ -90,16 +112,20 @@
     timer = setTimeout(() => (snack.hidden = true), bad ? 4500 : 2400);
   }
   function dialog(title, html) {
-    if ($('#overlay').hidden) lastFocus = document.activeElement;
+    const opening = $('#overlay').hidden;
+    if (opening) lastFocus = document.activeElement;
     $('#sheet').innerHTML =
       `<div class="between"><h2 id="dialogTitle">${escape(title)}</h2>${round('x', 'close', '关闭面板')}</div>${html}`;
     $('#overlay').hidden = false;
     document.body.style.overflow = 'hidden';
+    syncChrome();
+    if (opening) glassUI.reveal($('#sheet'));
     $('#sheet').scrollTop = 0;
     $('#sheet button').focus({ preventScroll: true });
   }
   function close() {
     $('#overlay').hidden = true;
+    syncChrome();
     document.body.style.overflow = '';
     $('#sheet').replaceChildren();
     lastFocus?.focus({ preventScroll: true });
@@ -286,7 +312,7 @@
       d.domain === 'sensor' && d.attributes.device_class === 'temperature' ? 'thermometer' : i;
     return `<article class="card ${enabled ? 'active' : ''}">
     <div class="between">${symbol(deviceIcon, enabled || !known(d) ? tone : '')}
-      ${canToggle ? button('', 'toggle:' + d.entity_id, 'switch', action) : '<span class="tag">' + (broken(d) ? '离线' : known(d) ? '控制' : '只读') + '</span>'}
+      ${canToggle ? button('<span class="thumb"></span>', 'toggle:' + d.entity_id, 'switch', action) : '<span class="tag">' + (broken(d) ? '离线' : known(d) ? '控制' : '只读') + '</span>'}
     </div>
     ${button(`<strong>${escape(d.name)}</strong><small>${escape(d.room)} · ${escape(deviceState(d))}</small>`, 'device:' + d.entity_id, 'devOpen')}
   </article>`;
@@ -343,7 +369,7 @@
       `<div class="sectionTitle"><h2>快捷场景</h2>${button('管理场景' + icon('chevron-right'), 'go:scenes', 'link')}</div>
     ${data.scenes.length ? '<div class="sceneGrid">' + data.scenes.slice(0, 4).map(quick).join('') + '</div>' : button(icon('plus') + '创建第一个场景', 'create', 'neutral full')}
     <div class="sectionTitle"><h2>我的设备 <small>${list.length}</small></h2>${button(icon('refresh-cw') + '刷新', 'refresh', 'link')}</div>
-    <div class="tabs">${['', ...rooms].map(r => button(escape(r || '全部'), 'filter:' + r, r === room ? 'selected' : '')).join('')}</div>
+    <div class="tabs rooms" aria-label="房间">${['', ...rooms].map(r => button(escape(r || '全部'), 'filter:' + r, r === room ? 'selected' : '', 'aria-pressed="' + (r === room) + '"')).join('')}</div>
     ${list.length ? '<div class="grid">' + list.map(card).join('') + '</div>' : noDevice('暂无可用设备，检查中枢的接入配置后刷新')}`
     );
   }
@@ -415,7 +441,7 @@
   function slider(d, op, value) {
     const s = rangeSpec(d, op, value);
     return `<label class="roomier"><span class="fieldTitle">${verbs[op]}<output>${s.value}${s.unit}</output></span>
-    <input type="range" aria-label="${verbs[op]}" data-unit="${s.unit}" data-for="${escape(d.entity_id)}" data-op="${escape(op)}" min="${s.min}" max="${s.max}" value="${s.value}"></label>`;
+    <input type="range" style="--fill:${(100 * (s.value - s.min)) / Math.max(1, s.max - s.min)}%" aria-label="${verbs[op]}" data-unit="${s.unit}" data-for="${escape(d.entity_id)}" data-op="${escape(op)}" min="${s.min}" max="${s.max}" value="${s.value}"></label>`;
   }
   function device(id) {
     const d = find(id);
@@ -658,13 +684,28 @@
     </div>`
         : ''
     }
+    <div class="sectionTitle"><h2>外观</h2></div>
+    <div class="panel"><div class="row wrap">
+      ${symbol(isDark() ? 'moon' : 'sun', 'blue')}<h3 class="grow">主题</h3>
+      <div class="tabs themes" aria-label="主题">${Object.entries(themes)
+        .map(([id, label]) =>
+          button(
+            label,
+            'theme:' + id,
+            id === theme ? 'selected' : '',
+            'aria-pressed="' + (id === theme) + '"',
+          ),
+        )
+        .join('')}</div>
+    </div></div>
     <div class="sectionTitle"><h2>关于 AllLink</h2></div>
-    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.0 · 首版预览</small></div>
+    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.1 · Liquid Glass</small></div>
     <p class="sub">体验家庭演示客厅、卧室与书房。连接中枢后，以 Home Assistant 实际提供的设备能力为准。定时任务需要中枢保持运行。</p>
     ${link ? '' : button('恢复初始体验家庭', 'reset', 'neutral')}
     </div>`;
   }
   function render() {
+    const previous = glassUI.snapshot();
     $('#nav').innerHTML = Object.entries(pages)
       .map(([id, [name, i]]) =>
         button(icon(i) + name, 'go:' + id, '', id === page ? 'aria-current="page"' : ''),
@@ -677,7 +718,7 @@
       '',
     );
     $('#top').innerHTML = `<h1><img src="${$('.word img').getAttribute('src')}" alt="">${pages[page][0]}</h1>
-    <div class="badges">${button(status, 'connect', 'chip ' + (offline ? 'bad' : !link || data.mode === 'mock' ? 'test' : ''))}${round('history', 'go:activity', '查看动态')}</div>`;
+    <div class="badges">${button(status, 'connect', 'chip ' + (offline ? 'bad' : !link || data.mode === 'mock' ? 'test' : ''))}${themeButton()}${round('history', 'go:activity', '查看动态')}</div>`;
     const fail =
       offline && page !== 'settings'
         ? `<div class="panel error stack"><h3>中枢未连接</h3><p>${escape(lastError || '正在尝试连接…')}</p><div class="row">${button('重试', 'refresh', 'primary')}${button('连接设置', 'connect')}</div></div>`
@@ -687,6 +728,8 @@
     ];
     $('#view').innerHTML = fail || (data || page === 'settings' ? target() : '');
     paintRoom();
+    glassUI.settle(previous);
+    syncChrome();
   }
   async function scan() {
     const results = await Promise.allSettled([api('computers'), api('homepod/discover')]);
@@ -732,6 +775,12 @@
     switch (op) {
       case 'close':
         close();
+        break;
+      case 'theme':
+        theme = arg === 'toggle' ? (isDark() ? 'light' : 'dark') : arg;
+        write('appearance', theme);
+        applyTheme();
+        if (page === 'settings') render();
         break;
       case 'go':
         page = arg;
@@ -917,8 +966,10 @@
     }
   });
   document.addEventListener('input', e => {
-    if (e.target.type === 'range')
+    if (e.target.type === 'range') {
+      glassUI.fill(e.target);
       e.target.closest('label').querySelector('output').textContent = e.target.value + e.target.dataset.unit;
+    }
   });
   document.addEventListener('change', e => {
     if (e.target.dataset.command) {
@@ -947,6 +998,22 @@
     }
     return false;
   };
+  window.allLinkSelect = i => {
+    if (busy || !$('#overlay').hidden) return syncChrome();
+    const id = Object.keys(pages)[i];
+    if (id) guard(() => execute('go:' + id));
+  };
+  window.syncAllLinkChrome = syncChrome;
+  if (window.AllLinkChrome) {
+    glassUI.narrow.addEventListener('change', syncChrome);
+  }
+  systemDark.addEventListener('change', () => {
+    if (theme === 'system') {
+      applyTheme();
+      if (page === 'settings' && $('#overlay').hidden) render();
+    }
+  });
+  applyTheme();
   render();
   if (link) sync(true);
   if (hostedByHub && location.pathname === '/' && window.isSecureContext && 'serviceWorker' in navigator) {

@@ -1,13 +1,20 @@
 // Cache only the public interface. Never store API or authenticated requests.
-const id = 'alllink-shell-0.1.0-1';
+const id = 'alllink-shell-0.1.1-1';
 const assets = [
   '/',
   '/static/home.css',
   '/static/app.js',
   '/static/app.webmanifest',
-  ...['apple.png', 'icon.png', 'icon-512.png', 'logo.svg', 'icons.js', 'room.js', 'sample.js'].map(
-    file => '/static/assets/' + file,
-  ),
+  ...[
+    'apple.png',
+    'icon.png',
+    'icon-512.png',
+    'logo.svg',
+    'icons.js',
+    'room.js',
+    'sample.js',
+    'glass.js',
+  ].map(file => '/static/assets/' + file),
 ];
 self.addEventListener('install', event =>
   event.waitUntil(caches.open(id).then(cache => cache.addAll(assets))),

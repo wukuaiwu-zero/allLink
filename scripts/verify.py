@@ -9,6 +9,8 @@ import zlib
 from pathlib import Path
 from zipfile import ZipFile
 
+from version import release
+
 root = Path(__file__).resolve().parents[1]
 build = root / "build"
 clients = root / "clients"
@@ -109,6 +111,8 @@ def ios():
 
 
 def main():
+    version, build_number = release()
+    print(f"PASS consistent version {version} (build {build_number})")
     check(
         "Shared client", b"function sceneEditor" in html and b"<script src=" not in html
     )
@@ -133,7 +137,8 @@ def main():
             and manifest["app"]["bundleName"] == "com.alllink.home"
             and manifest["module"]["mainElement"] == "EntryAbility"
             and json.loads(hap.read("pack.info"))["summary"]["app"]["version"]["name"]
-            == "0.1.0"
+            == version
+            and manifest["app"]["versionCode"] == build_number
             and len(hap.read("rpcid.sc")) > 0,
         )
         check(

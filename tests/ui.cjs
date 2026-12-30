@@ -81,7 +81,26 @@ async function test() {
     assert.equal(await probe.evaluate(fs.readFileSync('tests/native-scene.js', 'utf8')), 'PASS');
     await probe.close();
     console.log('PASS', engine.name(), 'native scene test script');
+    await page.emulateMedia({ colorScheme: 'light' });
     await page.goto(app);
+    const appearance = () => page.locator('html').getAttribute('data-theme');
+    await click('theme:toggle');
+    assert.equal(await appearance(), 'dark');
+    await page.reload();
+    assert.equal(await appearance(), 'dark');
+    await click('go:settings');
+    await click('theme:system');
+    assert.equal(await appearance(), 'light');
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+    await page.waitForSelector('html[data-theme=dark]');
+    await click('go:home');
+    await click('filter:卧室');
+    assert.equal(await page.locator('.rooms .selected .lens').count(), 1);
+    assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
+    await click('filter:');
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
+    await page.waitForSelector('html[data-theme=light]');
+    console.log('PASS theme persistence, system appearance and reduced motion');
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(
@@ -100,6 +119,10 @@ async function test() {
     await click('filter:');
     await click('device:' + lamp);
     await page.locator('#sheet [type=range]').fill('64');
+    assert.equal(
+      await page.locator('#sheet input[type=range]').evaluate(el => el.style.getPropertyValue('--fill')),
+      '64%',
+    );
     await click('range:set_brightness');
     await check(lamp, '64%');
     await click('device:' + lamp);
