@@ -1,5 +1,5 @@
 // Cache only the public interface. Never store API or authenticated requests.
-const id = 'alllink-shell-0.1.3-1';
+const id = 'alllink-shell-0.1.4-1';
 const assets = [
   '/',
   '/static/home.css',

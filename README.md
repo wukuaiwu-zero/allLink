@@ -1,4 +1,4 @@
-# AllLink 0.1.3 · 家庭中枢预览版
+# AllLink 0.1.4 · 家庭中枢预览版
 
 在一个仓库里维护五个平台的客户端、一个家庭中枢和一套中文界面。客户端使用各系统的 WebView 加载内置页面。首次打开就是可操作的体验家庭，离线演示无需安装 Python、配置大模型或提供厂商账号。
 
@@ -79,9 +79,15 @@ python agents/pc_agent.py --hub ws://192.168.1.10:8000 --id windows-pc --name "�
 | iOS 16+ | `clients/ios` 使用 UIKit 和 WKWebView。在安装 Xcode 和 iOS SDK 的 Mac 上打开 `AllLink.xcodeproj`，选择 AllLink 和模拟器运行。也可从仓库根目录执行 `scripts/ios.sh`。真机需配置开发团队、可用的 Bundle ID 和签名。 |
 | HarmonyOS | `clients/harmonyos` 使用 ArkTS Stage 和 ArkWeb，目标 API 15，最低 API 12。用 DevEco Studio 打开该目录，安装匹配的 SDK，同步项目，选择签名配置后构建和调试。在已配置 DevEco 的 Mac 上设置 `DEVECO_SDK_HOME` 和 `HVIGORW` 后也可运行 `scripts/harmonyos.sh`。 |
 
+## 原生构建验证
+
+推送客户端改动到 main 或在 GitHub Actions 手动运行 Native preview，可独立查看三项结果。iOS 会分别构建未签名 iPhone 应用和模拟器应用，随后在临时模拟器验证观影并保存截图。Windows 在 WinForms 内运行 WebView2 场景测试。HarmonyOS 在临时 Linux 环境使用 [命令行工具镜像](https://github.com/ErBWs/ohos-sdk/releases/tag/5.0.13.200) 的固定版本，逐个核对压缩分卷的 SHA-256 后构建手机和平板 HAP。此任务不读取本地开发者证书，不上传商店。
+
+可从成功的工作流中下载各自的构建产物。iPhone 设备版和 HarmonyOS 版都需要开发者签名后才能安装到对应的零售设备上。iOS 本地执行 `scripts/ios.sh device` 可以单独验证设备架构的编译。
+
 ### 两个鸿蒙构建目标
 
-- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.3。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
+- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.4。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
 - `scripts/openharmony.sh` 在临时目录用同一套 ArkTS 和页面，针对 OpenHarmony 的 default 和 tablet 设备配置执行 Hvigor Release 构建。这个额外的未签名 HAP 仅用于 OpenHarmony 开发验证。它不能作为零售版 HarmonyOS 手机的安装包。
 - OpenHarmony 构建测试使用 macOS ARM64 版 5.0.3.135 公共 SDK、Node 22、JDK 17 和 Hvigor 5.15.5。环境变量 `OHOS_BASE_SDK_HOME` 指向包含 `15/ets`、`15/js`、`15/native`、`15/toolchains`、`15/previewer` 的完整 SDK 根目录，`HVIGOR_MODULES` 指向已安装 `@ohos/hvigor` 与 `@ohos/hvigor-ohos-plugin` 的 node_modules 目录。构建结果在 `build/oh/AllLink-unsigned.hap`，脚本会检查内置页面和字节码入口。
 

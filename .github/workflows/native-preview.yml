@@ -1,0 +1,115 @@
+name: Native preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/native-preview.yml"
+      - "clients/harmonyos/**"
+      - "scripts/harmonyos.sh"
+      - "clients/ios/**"
+      - "clients/windows/**"
+      - "static/**"
+      - "scripts/ios*.sh"
+      - "scripts/package.py"
+      - "tests/native-scene.js"
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build unsigned iPhone app
+        run: scripts/ios.sh device
+      - name: Archive unsigned device build
+        run: |
+          ditto -c -k --keepParent build/ios/Build/Products/Release-iphoneos/AllLink.app AllLink-iPhone-unsigned.zip
+          shasum -a 256 AllLink-iPhone-unsigned.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AllLink-iPhone-unsigned
+          path: AllLink-iPhone-unsigned.zip
+          if-no-files-found: error
+      - name: Launch on iPhone simulator and run movie scene
+        run: scripts/ios-smoke.sh
+      - name: Archive simulator app
+        run: |
+          ditto -c -k --keepParent build/ios/Build/Products/Debug-iphonesimulator/AllLink.app AllLink-iOS-simulator.zip
+          test -s build/ios/smoke.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AllLink-iOS-simulator
+          path: |
+            AllLink-iOS-simulator.zip
+            build/ios/smoke.png
+          if-no-files-found: error
+
+  harmonyos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify and extract HarmonyOS 5.0.5 CLI for the isolated runner
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          base=https://github.com/ErBWs/ohos-sdk/releases/download/5.0.13.200
+          for part in aa ab; do
+            curl --fail --location --retry 3 --output "$part" "$base/ohos-sdk-linux-amd64.tar.gz.$part"
+          done
+          sha256sum --check <<'SHA256'
+          03c690374659ac7d37e8ba1859060f9dc4ce1a9a6c3d83132b844488ebe6b532  aa
+          4952ddd3b1d357686a21a0577c932e06dcb33108ac738485a665f152c5e23b96  ab
+          SHA256
+          cat aa ab | tar -xz --no-same-owner
+          rm aa ab
+          test -x command-line-tools/bin/hvigorw
+          test -f command-line-tools/sdk/default/sdk-pkg.json
+      - name: Compile HarmonyOS phone and tablet release
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          cli="$RUNNER_TEMP/command-line-tools"
+          export PATH="$cli/tool/node/bin:$cli/bin:$JAVA_HOME/bin:$PATH"
+          export DEVECO_SDK_HOME="$cli/sdk"
+          (cd clients/harmonyos && ohpm install --all)
+          scripts/harmonyos.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AllLink-HarmonyOS-unsigned
+          path: clients/harmonyos/entry/build/default/outputs/default/entry-default-unsigned.hap
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish self-contained Windows x64 client
+        run: |
+          python scripts/package.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet publish clients/windows -c Release -o build/windows
+      - name: Launch WinForms and run movie scene in WebView2
+        run: |
+          $app = Resolve-Path "build/windows/AllLink.exe"
+          $process = Start-Process -FilePath $app.Path -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "AllLink smoke test failed with code $($process.ExitCode)" }
+          Get-FileHash -Algorithm SHA256 $app.Path
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AllLink-Windows-x64
+          path: build/windows/AllLink.exe
+          if-no-files-found: error

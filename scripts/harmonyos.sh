@@ -13,6 +13,27 @@ hap="$dir/entry-default-unsigned.hap"
 if [[ -f "$dir/entry-default-signed.hap" && "$dir/entry-default-signed.hap" -nt "$hap" ]]; then
     hap="$dir/entry-default-signed.hap"
 fi
-unzip -p "$hap" resources/rawfile/AllLink.html | cmp - entry/src/main/resources/rawfile/AllLink.html
-unzip -p "$hap" module.json | python3 -c 'import json,sys; config=json.load(sys.stdin); assert config["app"]["compileSdkType"]=="HarmonyOS" and "phone" in config["module"]["deviceTypes"]'
+python3 - "$hap" <<'PY'
+import json
+import sys
+from pathlib import Path
+from zipfile import ZipFile
+
+expected = json.loads(Path("AppScope/app.json5").read_text())["app"]
+with ZipFile(sys.argv[1]) as package:
+    manifest = json.loads(package.read("module.json"))
+    app = manifest["app"]
+    for name in ("bundleName", "versionName", "versionCode"):
+        if app[name] != expected[name]:
+            sys.exit(f"Unexpected {name}: {app[name]}")
+    if app["compileSdkType"] != "HarmonyOS" or app["buildMode"] != "release":
+        sys.exit("Expected a HarmonyOS release build")
+    if not {"phone", "tablet"}.issubset(manifest["module"]["deviceTypes"]):
+        sys.exit("The HAP must support both phones and tablets")
+    if not package.read("ets/modules.abc"):
+        sys.exit("Missing compiled application code")
+    page = Path("entry/src/main/resources/rawfile/AllLink.html")
+    if package.read("resources/rawfile/AllLink.html") != page.read_bytes():
+        sys.exit("Embedded UI differs from the current build")
+PY
 echo "HarmonyOS HAP verified: $PWD/$hap"
