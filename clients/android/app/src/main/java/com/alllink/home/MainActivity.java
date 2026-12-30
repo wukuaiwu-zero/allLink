@@ -1,6 +1,9 @@
 package com.alllink.home;
 
 import android.app.Activity;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Base64;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -19,6 +22,7 @@ import dev.liquidglass.components.GlassTabItem;
 import dev.liquidglass.core.GlassBackdropLayout;
 import dev.liquidglass.core.GlassConfig;
 import dev.liquidglass.core.GlassIconType;
+import dev.liquidglass.core.GlassSurface;
 import java.io.IOException;
 import java.util.Arrays;
 import kotlin.Unit;
@@ -33,7 +37,7 @@ public final class MainActivity extends Activity {
     private boolean keyboardVisible;
     private long nextFrame;
     private final Runnable updateScrollBackdrop = () -> {
-        if (tabs.isShown()) {
+        if (tabs.isShown() && GlassConfig.INSTANCE.getDefaultSurface() != GlassSurface.LIQUID) {
             glass.markBackdropDirty();
             tabs.invalidate();
         }
@@ -49,16 +53,34 @@ public final class MainActivity extends Activity {
                     && getResources().getConfiguration().fontScale <= 1.3f;
         }
 
-        @JavascriptInterface public void update(int index, boolean visible, boolean dark) {
+        @JavascriptInterface public void wallpaper(String encoded) {
+            if (encoded == null || encoded.length() > 820000) return;
+            // The JavaScript interface runs off the UI thread. Decode only
+            // the fixed-size local wallpaper strip and discard malformed input.
+            try {
+                byte[] bytes = Base64.decode(encoded, Base64.NO_WRAP);
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                if (bounds.outWidth != 768 || bounds.outHeight != 192) return;
+                Bitmap strip = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                if (strip != null) runOnUiThread(() -> {
+                    if (!isDestroyed()) tabs.setLiquidWallpaper(strip);
+                });
+            } catch (IllegalArgumentException ignored) { }
+        }
+
+        @JavascriptInterface public void update(int index, boolean visible, boolean dark, boolean liquid) {
             runOnUiThread(() -> {
                 if (isDestroyed() || index < 0 || index >= tabs.getItems().size()) return;
                 syncing = true;
                 try {
-                    GlassConfig.INSTANCE.setTheme(dark, GlassConfig.INSTANCE.getDefaultSurface());
+                    GlassSurface surface = liquid ? GlassSurface.LIQUID : GlassSurface.FROSTED;
+                    GlassConfig.INSTANCE.setTheme(dark, surface);
                     tabs.setSelectedIndex(index);
                     showTabs = visible;
-                    int surface = dark ? 0xff121f37 : 0xffdbeaff;
-                    getWindow().setStatusBarColor(surface);
+                    int statusColor = dark ? 0xff121f37 : 0xffdbeaff;
+                    getWindow().setStatusBarColor(statusColor);
                     getWindow().setNavigationBarColor(dark ? 0xff132639 : 0xffe6f5fa);
                     getWindow().getDecorView().setSystemUiVisibility(dark ? 0 :
                         View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);

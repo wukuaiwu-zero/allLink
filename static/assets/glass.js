@@ -63,7 +63,7 @@ const glassUI = (() => {
   const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)');
   const narrow = matchMedia('(max-width: 760px)');
   const $ = s => document.querySelector(s);
-  const groups = ['#nav', '.rooms', '.themes'];
+  const groups = ['#nav', '.rooms', '.themes', '.finishes'];
   function sample(w, z) {
     const damped = w * Math.sqrt(1 - z * z);
     const curve = [0];
@@ -88,10 +88,11 @@ const glassUI = (() => {
   function move(el, key, transform) {
     if (!el?.animate || reduced.matches) return;
     const frames = curves[key];
-    el.animate(
+    const animation = el.animate(
       frames.map(x => ({ transform: transform(1 - x) })),
       ((frames.length - 1) * 1000) / 60,
     );
+    if (el.matches('.lens,.scene,.round,.chip')) optics.track(animation);
   }
   function snapshot() {
     const tracks = groups.map(selector => {

@@ -38,6 +38,8 @@
   };
   const systemDark = matchMedia('(prefers-color-scheme: dark)');
   const themes = { system: '跟随系统', light: '浅色', dark: '深色' };
+  const finishes = { liquid: '液态玻璃', frosted: '磨砂玻璃' };
+  let finish = read('finish', 'liquid') === 'frosted' ? 'frosted' : 'liquid';
   let theme = read('appearance', 'system');
   if (!Object.prototype.hasOwnProperty.call(themes, theme)) theme = 'system';
   const isDark = () => theme === 'dark' || (theme === 'system' && systemDark.matches);
@@ -49,6 +51,7 @@
     $('meta[name="theme-color"]').content = dark ? '#121f37' : '#dbeaff';
     const toggle = $('[data-do="theme:toggle"]');
     if (toggle) toggle.outerHTML = themeButton();
+    optics.configure(finish, dark);
     syncChrome();
   }
   function syncChrome() {
@@ -56,7 +59,12 @@
     if (!bridge || !$('#nav button')) return;
     const native = glassUI.narrow.matches && bridge.supportsTabs();
     document.body.classList.toggle('native-tabs', native);
-    bridge.update(Object.keys(pages).indexOf(page), native && $('#overlay').hidden, isDark());
+    bridge.update(
+      Object.keys(pages).indexOf(page),
+      native && $('#overlay').hidden,
+      isDark(),
+      optics.liquid(),
+    );
   }
   const types = {
     light: ['lightbulb', 'gold'],
@@ -697,9 +705,22 @@
           ),
         )
         .join('')}</div>
+    </div>
+    <div class="row wrap">
+      ${symbol('layers-3', 'purple')}<h3 class="grow">材质</h3>
+      <div class="tabs finishes" aria-label="玻璃材质">${Object.entries(finishes)
+        .map(([id, label]) =>
+          button(
+            label,
+            'finish:' + id,
+            id === finish ? 'selected' : '',
+            'aria-pressed="' + (id === finish) + '"',
+          ),
+        )
+        .join('')}</div>
     </div></div>
     <div class="sectionTitle"><h2>关于 AllLink</h2></div>
-    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.1 · Liquid Glass</small></div>
+    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.2 · Liquid Glass</small></div>
     <p class="sub">体验家庭演示客厅、卧室与书房。连接中枢后，以 Home Assistant 实际提供的设备能力为准。定时任务需要中枢保持运行。</p>
     ${link ? '' : button('恢复初始体验家庭', 'reset', 'neutral')}
     </div>`;
@@ -730,6 +751,7 @@
     paintRoom();
     glassUI.settle(previous);
     syncChrome();
+    optics.layout();
   }
   async function scan() {
     const results = await Promise.allSettled([api('computers'), api('homepod/discover')]);
@@ -775,6 +797,12 @@
     switch (op) {
       case 'close':
         close();
+        break;
+      case 'finish':
+        finish = arg === 'frosted' ? 'frosted' : 'liquid';
+        write('finish', finish);
+        optics.configure(finish, isDark());
+        render();
         break;
       case 'theme':
         theme = arg === 'toggle' ? (isDark() ? 'light' : 'dark') : arg;

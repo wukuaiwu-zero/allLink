@@ -84,6 +84,48 @@ async function test() {
     await page.emulateMedia({ colorScheme: 'light' });
     await page.goto(app);
     const appearance = () => page.locator('html').getAttribute('data-theme');
+    const finish = () => page.locator('html').getAttribute('data-finish');
+    await page.waitForSelector('#glass-optics:visible');
+    assert.equal(await finish(), 'liquid');
+    assert.match(await page.locator('html').getAttribute('data-renderer'), /^(webgl|canvas2d)$/);
+    await page.waitForFunction(() => document.querySelector('#glass-wall').width >= innerWidth);
+    const wallpaper = () =>
+      page.evaluate(() => document.querySelector('#glass-wall').toDataURL().slice(-600));
+    const sharp = await wallpaper();
+    await click('go:settings');
+    await click('finish:frosted');
+    assert.equal(await finish(), 'frosted');
+    assert.equal(await page.locator('#glass-optics').isVisible(), false);
+    assert.equal(await wallpaper(), sharp);
+    await page.reload();
+    assert.equal(await finish(), 'frosted');
+    await click('go:settings');
+    await click('finish:liquid');
+    await click('go:home');
+    await page.reload();
+    assert.equal(await finish(), 'liquid');
+    assert.equal(
+      await page
+        .locator('.card')
+        .first()
+        .evaluate(el => {
+          const style = getComputedStyle(el);
+          return style.backdropFilter || style.webkitBackdropFilter || 'none';
+        }),
+      'none',
+    );
+    const fallback = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await fallback.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...params) {
+        return type === 'webgl' ? null : get.call(this, type, ...params);
+      };
+    });
+    await fallback.goto(app);
+    await fallback.waitForSelector('html[data-renderer=canvas2d][data-wall=ready]');
+    assert.equal(await fallback.evaluate(fs.readFileSync('tests/native-scene.js', 'utf8')), 'PASS');
+    await fallback.close();
+    console.log('PASS liquid and frosted surfaces, shared background, persistence and 2D fallback');
     await click('theme:toggle');
     assert.equal(await appearance(), 'dark');
     await page.reload();

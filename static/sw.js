@@ -1,5 +1,5 @@
 // Cache only the public interface. Never store API or authenticated requests.
-const id = 'alllink-shell-0.1.1-1';
+const id = 'alllink-shell-0.1.2-1';
 const assets = [
   '/',
   '/static/home.css',
@@ -14,6 +14,7 @@ const assets = [
     'room.js',
     'sample.js',
     'glass.js',
+    'optics.js',
   ].map(file => '/static/assets/' + file),
 ];
 self.addEventListener('install', event =>

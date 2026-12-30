@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
@@ -89,6 +90,16 @@ class GlassTabBar @JvmOverloads constructor(
     var onTabSelected: ((Int) -> Unit)? = null
 
     private val renderer = GlassRenderer()
+
+    // An embedded WebView can omit composited layers in software snapshots.
+    // Use the exact wallpaper crop as a sharp sampler in liquid mode.
+    private var wallpaper: GlassBackdropLayout.BackdropPair? = null
+    private val wallpaperTransform = Matrix()
+    fun setLiquidWallpaper(bitmap: Bitmap) {
+        val shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        wallpaper = GlassBackdropLayout.BackdropPair(shader, shader)
+        invalidate()
+    }
     private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pillRect = RectF()
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -319,11 +330,8 @@ class GlassTabBar @JvmOverloads constructor(
                 cornerRadius = barH * 0.5f,
                 density = d,
                 surface = barSurface,
-                optics = GlassOptics.forSurface(barSurface).copy(
-                    bevelDp = 14f,
-                    refractionDp = 6f,
-                    frostAmount = if (barSurface == GlassSurface.LIQUID) 0.22f else 1.0f
-                ),
+                optics = if (barSurface == GlassSurface.LIQUID) GlassOptics.LIQUID
+                    else GlassOptics.FROSTED.copy(refractionDp = 6f),
                 palette = p,
                 shadowOffset = 8f,
                 shadowSoft = 18f,
@@ -414,7 +422,14 @@ class GlassTabBar @JvmOverloads constructor(
         val lensHw = (basePillHw + liftGrowPx * 0.5f) * flexX
         val lensHh = (basePillHh + liftGrowPx * 0.5f) * flexY
 
-        val pair = GlassBackdropLayout.findNearest(this)?.getBackdropPairFor(this, forceRefresh = false)
+        val pair = if (surface == GlassSurface.LIQUID) {
+            wallpaper?.also {
+                wallpaperTransform.setScale(width / 768f, height / 192f)
+                it.sharp.setLocalMatrix(wallpaperTransform)
+            }
+        } else {
+            GlassBackdropLayout.findNearest(this)?.getBackdropPairFor(this, forceRefresh = false)
+        }
 
         // Draw the bar + resting pill + tabs onto screen
         drawBarAndItems(

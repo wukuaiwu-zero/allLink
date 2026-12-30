@@ -969,12 +969,6 @@ output {
   }
 }
 @media (max-width: 760px) {
-  /* Keep the frosted foreground on the floating bar and sheets. Static
-     wallpaper behind the scrolling tiles needs no per-tile blur pass. */
-  .native-tabs .card,
-  .native-tabs .scene {
-    --blur: none;
-  }
   :root {
     --rail: 0px;
     --pad: 16px;
@@ -1212,5 +1206,133 @@ output {
   #al-sun-disc {
     transform: scaleX(1.28);
     transform-origin: 238px 80px;
+  }
+}
+/* The liquid pass sits behind the controls, preserving sharp text and native
+   hit targets. Only the opt-in frosted material uses CSS backdrop blur. */
+#glass-wall,
+#glass-optics {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+}
+#glass-wall {
+  visibility: hidden;
+}
+[data-wall='ready'] #glass-wall {
+  visibility: visible;
+}
+[data-wall='ready'] :is(.aurora),
+[data-wall='ready'] body:before,
+[data-wall='ready'] body:after,
+:root:not([data-finish='liquid']) #glass-optics,
+[data-finish='solid'] #glass-wall {
+  display: none;
+}
+[data-finish='liquid'] {
+  --blur: none;
+  --mist: #ffffff0f;
+  --light: #ffffff35;
+  --veil: linear-gradient(135deg, #ffffff36, #ffffff0b 55%, #ffffff29);
+  --ink: #0c213e;
+  --fade: #233f61;
+  --accent: #003e8c;
+  --edge: #ffffff69;
+  --rim: #fffd;
+  --polish: inset 0 1px 1px #fffc, inset 0 -1px 1px #fffa, inset 1px 0 2px #fff6, inset -1px 0 2px #537ab931;
+  --cast: 0 7px 17px -7px #1738583d, 0 2px 4px #1e365c1a;
+  --shine: #ffffff37;
+}
+[data-finish='liquid'][data-theme='dark'] {
+  --mist: #09132b13;
+  --light: #a6d7ff16;
+  --veil: linear-gradient(135deg, #b2dbff20, #0c1e3e0e 55%, #24416919);
+  --ink: #f6fbff;
+  --fade: #e3edff;
+  --accent: #b0e2ff;
+  --shine: #a0d1ff18;
+  --edge: #d6eaff40;
+  --polish: inset 0 1px 1px #d2ecffa6, inset 0 -1px 1px #cce4ff80, inset 1px 0 2px #d1ecff38;
+  --cast: 0 6px 20px -6px #040c2a63;
+}
+[data-finish='liquid']
+  :is(#rail, .card, .scene, .panel, .hero, .tabs, .empty, .chip, .round, .neutral, #sheet) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+[data-finish='liquid'] .card.active {
+  background: linear-gradient(135deg, var(--light), transparent 63%, var(--light));
+}
+[data-finish='liquid'] #rail {
+  background: var(--veil);
+}
+[data-finish='liquid'] .hero {
+  background: linear-gradient(105deg, var(--light), transparent 53%);
+}
+[data-finish='liquid'] .heroArt {
+  inset-block: 2px;
+  right: 2px;
+  border-radius: inherit;
+}
+.tabs.finishes {
+  margin: 0;
+}
+[data-finish='liquid'] .lens {
+  background: linear-gradient(150deg, #ffffff63, #ffffff1a);
+  border-color: #ffffff82;
+}
+[data-finish='liquid'] .switch:before {
+  box-shadow:
+    inset 0 1px 4px #0c254a53,
+    0 1px 1px #fffc;
+}
+[data-finish='liquid'] .thumb {
+  background: radial-gradient(circle at 33% 25%, #fff 6%, #f8fcffda 46%, #e2f5ffab 70%, #fff 87%);
+  border: 1px solid #fffe;
+  box-shadow:
+    inset 0 -1px 2px #7497cba8,
+    0 2px 4px #1018464d;
+}
+[data-finish='liquid'] #sheet {
+  background: var(--flat);
+}
+[data-finish='liquid'] .panel .neutral {
+  background: var(--field);
+}
+[data-finish='liquid'] #view .scene.running {
+  background: var(--light);
+}
+[data-finish='liquid'] .symbol {
+  border: 1px solid var(--edge);
+}
+[data-finish='liquid'][data-theme='dark'] #nav .lens {
+  background: #13326357;
+}
+[data-finish='liquid'] .link {
+  text-shadow: 0 0 7px var(--field);
+}
+@media (max-width: 760px) {
+  [data-finish='liquid'] main {
+    --cut: calc(100vh - 78px - env(safe-area-inset-bottom));
+    -webkit-mask-image: linear-gradient(black calc(var(--cut) - 23px), transparent var(--cut));
+    mask-image: linear-gradient(black calc(var(--cut) - 23px), transparent var(--cut));
+  }
+  [data-finish='liquid'] #rail {
+    background: linear-gradient(145deg, #ffffff42, #e0f2ff1c);
+  }
+  [data-finish='liquid'][data-theme='dark'] #rail {
+    background: linear-gradient(145deg, #0611363f, #151f3f2e);
+  }
+  [data-finish='liquid'] body:after {
+    display: block;
+    content: '';
+    top: auto;
+    height: calc(78px + env(safe-area-inset-bottom));
+    background: none;
+    z-index: 2;
+    pointer-events: auto;
   }
 }
