@@ -1,10 +1,20 @@
-# AllLink 0.1.5 · 家庭中枢预览版
+# AllLink 0.1.6 · 家庭中枢预览版
 
 在一个仓库里维护五个平台的客户端、一个家庭中枢和一套中文界面。客户端使用各系统的 WebView 加载内置页面。首次打开就是可操作的体验家庭，离线演示无需安装 Python、配置大模型或提供厂商账号。
 
 ## 版本维护
 
 每轮改动按补丁版本递增一次。打包前执行 `python3 scripts/version.py --bump`，同步各端版本、构建号和离线缓存，再运行 `python3 scripts/package.py`。用 `python3 scripts/version.py` 检查一致性。完成测试后提交并推送当前分支，构建产物留在仓库外。
+
+## 扫描我的家
+
+在 iOS 客户端打开「设置 → 家庭空间 → 扫描与导出」。使用带激光雷达的 iPhone 或 iPad，允许相机访问，输入房间名，缓慢扫过墙角、门窗和家具。点「拍照」记录需要参考的门板、柜体等细节，点「完成本间」保存。iOS 17 及以上可在同一次跟踪中移步相邻房间，点「扫下一间」。iOS 16 支持单间。切后台或退出会结束本次跟踪，未完成的房间及其照片不会保存。
+
+点「完成项目」，再点本机项目，选择存储到文件或隔空投送。ZIP 可导入 Smart Home 3D Studio 的户型面板。也可以解压，查看平面图 `floorplan.svg`、`scan.json` 和各房间的 `roomplan.json`、`model.usdz`（生成成功时）、`photo-*.jpg`。平面图的蓝线为窗，橙线为门或开口，照片编号按房间和拍摄顺序排列。模型和照片只保存在本机，不发往家庭中枢或模型服务。导出包含住宅布局及影像，请检查接收方。左滑删除本机项目不影响已导出的副本。
+
+数据约定为 `AllLinkScan` v1，单位米，ARKit 右手世界坐标，Y 向上。每个房间包含墙、门窗及开口、物件、可用时的地面轮廓和照片。物件位置取中心，宽度方向为 (cos(yaw), 0, -sin(yaw))，yaw 使用弧度。照片记录原始相机到世界的列主序矩阵、内参、原始分辨率和 JPEG 已应用的 EXIF 旋转。照片作为建模参考。遮挡、玻璃或跟踪漂移可能影响结果，尺寸和位置请现场复核。
+
+在 Mac 上运行 `swiftc clients/ios/ScanPackage.swift tests/scan-package.swift -o build/scan-fixture && build/scan-fixture build/sample.zip` 可生成合成双房间测试包，输出文件名需未被占用。模拟器只测试入口及不支持设备提示。真机验收时请拍照，跨门连续扫描两间房，重新打开项目列表并导出，核对门洞、位置、照片和实测尺寸。
 
 ## Liquid Glass 外观
 
@@ -107,7 +117,7 @@ python agents/pc_agent.py --hub ws://192.168.1.10:8000 --id windows-pc --name "�
 
 ### 两个鸿蒙构建目标
 
-- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.5。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
+- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.6。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
 - `scripts/openharmony.sh` 在临时目录用同一套 ArkTS 和页面，针对 OpenHarmony 的 default 和 tablet 设备配置执行 Hvigor Release 构建。这个额外的未签名 HAP 仅用于 OpenHarmony 开发验证。它不能作为零售版 HarmonyOS 手机的安装包。
 - OpenHarmony 构建测试使用 macOS ARM64 版 5.0.3.135 公共 SDK、Node 22、JDK 17 和 Hvigor 5.15.5。环境变量 `OHOS_BASE_SDK_HOME` 指向包含 `15/ets`、`15/js`、`15/native`、`15/toolchains`、`15/previewer` 的完整 SDK 根目录，`HVIGOR_MODULES` 指向已安装 `@ohos/hvigor` 与 `@ohos/hvigor-ohos-plugin` 的 node_modules 目录。构建结果在 `build/oh/AllLink-unsigned.hap`，脚本会检查内置页面和字节码入口。
 

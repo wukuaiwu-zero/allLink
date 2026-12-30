@@ -28,6 +28,9 @@ final class HomeController: UIViewController, WKNavigationDelegate {
     private let startURL = Bundle.main.url(forResource: "AllLink", withExtension: "html")!
     private lazy var browser: WKWebView = {
         let config = WKWebViewConfiguration()
+        let scan = ScanBridge()
+        scan.owner = self
+        config.userContentController.add(scan, name: "allLinkScan")
         #if targetEnvironment(simulator)
         if isSmokeTest { config.websiteDataStore = .nonPersistent() }
         #endif
@@ -42,9 +45,33 @@ final class HomeController: UIViewController, WKNavigationDelegate {
               let script = try? String(contentsOf: url, encoding: .utf8) else { return }
         let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let result = directory.appendingPathComponent("alllink-smoke.txt")
+        func report(_ message: String) {
+            try? (message + "\n").write(to: result, atomically: true, encoding: .utf8)
+        }
         webView.evaluateJavaScript(script) { value, error in
-            let report = error?.localizedDescription ?? (value as? String) ?? "Missing scene result"
-            try? (report + "\n").write(to: result, atomically: true, encoding: .utf8)
+            guard value as? String == "PASS" else {
+                report(error?.localizedDescription ?? (value as? String) ?? "Missing scene result")
+                return
+            }
+            // Exercise the real Settings → WKWebView → native library path.
+            // The simulator must never request a camera.
+            let open = """
+            document.querySelector('[data-do="go:settings"]').click();
+            setTimeout(() => document.querySelector('[data-do="roomScan"]')?.click(), 150);
+            """
+            webView.evaluateJavaScript(open) { _, error in
+                if let error { report(error.localizedDescription); return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    let nav = self.presentedViewController as? UINavigationController
+                    guard let library = nav?.topViewController as? ScanLibrary,
+                          library.view.window != nil else { report("Scan library did not open"); return }
+                    self.dismiss(animated: false) {
+                        webView.evaluateJavaScript("document.querySelector('[data-do=\"go:home\"]').click()") { _, _ in
+                            report("PASS")
+                        }
+                    }
+                }
+            }
         }
     }
     #endif
