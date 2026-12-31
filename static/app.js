@@ -455,12 +455,27 @@
       offline || data.read_only ? 'disabled' : '',
     );
   }
+  const space = homeSpace({
+    read, write, button, icon, escape, toast,
+    devices: () => offline ? [] : data?.devices || [],
+    refresh(open, filter) {
+      if (open) {
+        page = 'home';
+        room = '';
+        close();
+        window.scrollTo(0,0);
+      }
+      if (filter) room = filter;
+      if (page === 'home') render();
+      if (filter) $('.deviceHead')?.scrollIntoView({block:'start'});
+    },
+  });
   function home() {
     const rooms = [...new Set(data.devices.map(d => d.room))];
     if (!rooms.includes(room)) room = '';
     const list = data.devices.filter(d => !room || d.room === room);
     return (
-      hero() +
+      space.html(hero()) +
       `<div class="sectionTitle"><h2>快捷场景</h2>${button('管理场景' + icon('chevron-right'), 'go:scenes', 'link')}</div>
     ${data.scenes.length ? '<div class="sceneGrid">' + data.scenes.slice(0, 4).map(quick).join('') + '</div>' : button(icon('plus') + '创建第一个场景', 'create', 'neutral full')}
     <div class="deviceHead"><div class="sectionTitle"><h2>我的设备 <small>${list.length}</small></h2>${button(icon('refresh-cw') + '刷新', 'refresh', 'link')}</div>
@@ -915,7 +930,7 @@
         .join('')}</div>
     </div></div>
     <div class="sectionTitle"><h2>关于 AllLink</h2></div>
-    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.8 · Liquid Glass</small></div>
+    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.9 · Liquid Glass</small></div>
     <p class="sub">体验家庭演示客厅、卧室与书房。连接中枢后，以 Home Assistant 实际提供的设备能力为准。定时任务需要中枢保持运行。</p>
     ${link ? '' : button('恢复初始体验家庭', 'reset', 'neutral')}
     </div>`;
@@ -937,7 +952,7 @@
             ? '只读接入'
             : '中枢在线';
     document.body.dataset.page = page;
-    const landing = page === 'home' && !offline;
+    const landing = page === 'home' && (!offline || space.visible());
     document.body.classList.toggle('landing', landing);
     const household = button(
       icon('house') + escape(status) + icon('chevron-down'),
@@ -954,8 +969,11 @@
       page
     ];
     const heading = landing ? '' : '<h1>' + pages[page][0] + '</h1>';
-    $('#view').innerHTML = heading + (fail || (data || page === 'settings' ? target() : ''));
+    space.detach();
+    const localPlan = fail && page === 'home' ? space.html('') : '';
+    $('#view').innerHTML = heading + localPlan + (fail || (data || page === 'settings' ? target() : ''));
     paintRoom();
+    space.attach();
     glassUI.settle(previous);
     syncChrome();
     optics.layout();
@@ -1002,6 +1020,9 @@
       [idx, sub] = args;
     const id = $('#sheet').dataset.device;
     switch (op) {
+      case 'space':
+        await space.action(arg);
+        break;
       case 'roomScan':
         if (typeof window.AllLinkChrome?.openScanLibrary === 'function') window.AllLinkChrome.openScanLibrary();
         else window.webkit?.messageHandlers?.allLinkScan?.postMessage('open');
@@ -1230,6 +1251,7 @@
       if (!busy) close();
       return true;
     }
+    if (space.back()) return true;
     if (page !== 'home') {
       page = 'home';
       render();

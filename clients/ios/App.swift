@@ -39,8 +39,11 @@ final class HomeController: UIViewController, WKNavigationDelegate {
 
     #if targetEnvironment(simulator)
     private let isSmokeTest = ProcessInfo.processInfo.environment["ALLLINK_SMOKE"] == "1"
+    #endif
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        ScanBridge.displaySelection(in: webView, open: false)
+        #if targetEnvironment(simulator)
         guard isSmokeTest, let url = Bundle.main.url(forResource: "native-scene", withExtension: "js"),
               let script = try? String(contentsOf: url, encoding: .utf8) else { return }
         let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -73,8 +76,8 @@ final class HomeController: UIViewController, WKNavigationDelegate {
                 }
             }
         }
+        #endif
     }
-    #endif
 
     override func loadView() {
         view = browser

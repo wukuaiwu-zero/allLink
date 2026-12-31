@@ -11,6 +11,21 @@ import WebKit
 // The web page can request presentation, never retrieve photos, file paths or frames.
 final class ScanBridge: NSObject, WKScriptMessageHandler {
     weak var owner: UIViewController?
+    static let homeKey = "home-project"
+
+    @MainActor static func displaySelection(in webView: WKWebView, open: Bool) {
+        guard webView.url?.standardizedFileURL == Bundle.main.url(forResource: "AllLink", withExtension: "html")?.standardizedFileURL else { return }
+        let payload = UserDefaults.standard.string(forKey: homeKey).flatMap { id -> String? in
+            guard UUID(uuidString: id) != nil,
+                  let url = try? ScanPackage.library().appendingPathComponent(id),
+                  var project = try? ScanPackage.read(url) else { return nil }
+            for index in project.rooms.indices { project.rooms[index].photos = [] }
+            guard let data = try? JSONEncoder().encode(project) else { return nil }
+            return String(data: data, encoding: .utf8)
+        }
+        webView.callAsyncJavaScript("window.allLinkHomePlan?.(payload, open)",
+            arguments: ["payload": payload ?? "", "open": open], in: nil, in: .page, completionHandler: nil)
+    }
 
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage) {
@@ -19,7 +34,9 @@ final class ScanBridge: NSObject, WKScriptMessageHandler {
               let source = message.webView?.url, source.isFileURL,
               source.standardizedFileURL == Bundle.main.url(forResource: "AllLink", withExtension: "html")?.standardizedFileURL
         else { return }
-        let nav = UINavigationController(rootViewController: ScanLibrary(style: .insetGrouped))
+        let library = ScanLibrary(style: .insetGrouped)
+        library.viewer = message.webView
+        let nav = UINavigationController(rootViewController: library)
         nav.modalPresentationStyle = .fullScreen
         owner.present(nav, animated: true)
     }
@@ -39,6 +56,7 @@ private extension UIViewController {
 }
 
 final class ScanLibrary: UITableViewController {
+    weak var viewer: WKWebView?
     private var entries: [(URL, ScanPackage)] = []
     private var exporting = false
     #if targetEnvironment(simulator)
@@ -80,7 +98,7 @@ final class ScanLibrary: UITableViewController {
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if section == 1 {
-            return "点项目可导出 ZIP，包含平面图、房间数据和所拍照片。仅向信任的人分享。左滑可删除本机项目。"
+            return "点项目可在首页查看 3D 户型，或导出包含平面图、房间数据和所拍照片的 ZIP。仅向信任的人分享。左滑可删除本机项目。"
         }
         if !supported { return "当前设备不支持 RoomPlan。请使用带激光雷达的 iPhone 或 iPad。" }
         let multiple: String
@@ -114,7 +132,19 @@ final class ScanLibrary: UITableViewController {
         tableView.deselectRow(at: indexPath, animated: true)
         guard !exporting else { return }
         if indexPath.section == 1 {
-            share(entries[indexPath.row].0)
+            let (directory, project) = entries[indexPath.row]
+            let actions = UIAlertController(title: project.rooms.map(\.name).joined(separator: " · "),
+                                            message: nil, preferredStyle: .alert)
+            actions.addAction(UIAlertAction(title: "首页看 3D", style: .default) { [weak self] _ in
+                guard let self, let viewer = self.viewer else { return }
+                UserDefaults.standard.set(project.id, forKey: ScanBridge.homeKey)
+                self.dismiss(animated: true) { ScanBridge.displaySelection(in: viewer, open: true) }
+            })
+            actions.addAction(UIAlertAction(title: "导出 ZIP", style: .default) { [weak self] _ in
+                self?.share(directory)
+            })
+            actions.addAction(UIAlertAction(title: "取消", style: .cancel))
+            present(actions, animated: true)
             return
         }
         #if !targetEnvironment(simulator)
@@ -145,6 +175,10 @@ final class ScanLibrary: UITableViewController {
             guard let self else { return }
             do {
                 try FileManager.default.removeItem(at: self.entries[indexPath.row].0)
+                if UserDefaults.standard.string(forKey: ScanBridge.homeKey) == self.entries[indexPath.row].1.id {
+                    UserDefaults.standard.removeObject(forKey: ScanBridge.homeKey)
+                    if let viewer = self.viewer { ScanBridge.displaySelection(in: viewer, open: false) }
+                }
                 self.entries.remove(at: indexPath.row)
                 self.tableView.reloadData()
             } catch { self.notice(error.localizedDescription) }

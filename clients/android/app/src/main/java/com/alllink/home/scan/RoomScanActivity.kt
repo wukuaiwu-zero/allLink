@@ -213,7 +213,9 @@ class RoomScanActivity: Activity() {
             })
             actions.stack(row().apply {
                 cell(soft("拍照") { photo() })
-                cell(primary("完成本间") { review() },1.6f)
+                if (scan.openings.isEmpty() && scan.objects.isEmpty())
+                    cell(soft("调墙角") { adjustOutline() })
+                cell(primary("完成本间") { review() },1.45f)
             },8)
         } else {
             actions.stack(row().apply {
@@ -395,6 +397,24 @@ class RoomScanActivity: Activity() {
         }
     }
 
+    private fun adjustOutline() {
+        val previous = scan.corners.toList()
+        val editor = OutlineEditor(this,previous)
+        val fields = form().apply {
+            stack(label("拖动绿点微调，黑点是镜头。正交房间可按主墙方向吸附。请在标门窗、家具前完成调整。",14,MUTED))
+            stack(editor,10,278)
+            stack(row().apply {
+                cell(action("恢复原状",PAPER,TEAL) { editor.restore() })
+                cell(action("直角校正") { editor.align() })
+            },10)
+        }
+        formDialog("调整墙角",fields,"应用") {
+            scan.replaceOutline(editor.points)
+            if (scan.corners != previous) undo += { scan.replaceOutline(previous) }
+            controls()
+        }
+    }
+
     private fun review() {
         if (busy) return
         val source = pair
@@ -442,7 +462,7 @@ class RoomScanActivity: Activity() {
                 runOnUiThread {
                     busy = false
                     if (isDestroyed) { draft.deleteRecursively(); return@runOnUiThread }
-                    saved.onSuccess { message("已保存 "+roomName+"，可导出 ZIP"); finish() }
+                    saved.onSuccess { message("已保存 "+roomName+"，点「首页看 3D」预览"); finish() }
                         .onFailure { message(it.message ?: "保存失败，请重试"); controls() }
                 }
             }.start()

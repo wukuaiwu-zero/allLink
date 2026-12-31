@@ -86,4 +86,26 @@ class SurveyGeometryTest {
         for (i in listOf(0,4,8)) assertEquals(1.0,matrix.slice(i..i+2).sumOf { it*it },1e-6)
         assertThrows(IllegalArgumentException::class.java) { scan.place(.4,null,-1) }
     }
+
+    @Test fun rotatedNoisyRectangleCanBeCorrectedAndUndone() {
+        val raw = listOf(XZ(-2.0,-1.9),XZ(2.05,-2.0),XZ(2.0,2.1),XZ(-2.03,2.0)).map { it.rotated(.73) }
+        val scan = room(raw)
+        scan.replaceOutline(squareWalls(raw))
+        scan.walls.forEachIndexed { i,w ->
+            assertEquals(0.0,w.edge.dot(scan.walls[(i+1)%4].edge),1e-6)
+        }
+        assertEquals(16.0,abs(scan.area),.5)
+        scan.replaceOutline(raw)
+        assertEquals(raw,scan.corners)
+    }
+
+    @Test fun rejectSlantedOrDamagedOutlineWithoutMutatingScan() {
+        val scan = room()
+        assertThrows(IllegalArgumentException::class.java) { squareWalls(square.take(3)) }
+        assertThrows(IllegalArgumentException::class.java) { scan.replaceOutline(square.reversed()) }
+        assertThrows(IllegalArgumentException::class.java) { scan.replaceOutline(square.dropLast(1)+origin) }
+        scan.openings += Opening(1,"door",.4,1.3,0.0,2.0)
+        assertThrows(IllegalArgumentException::class.java) { scan.replaceOutline(square) }
+        assertEquals(square,scan.corners)
+    }
 }

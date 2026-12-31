@@ -3,6 +3,10 @@ package com.alllink.home;
 import android.app.Activity;
 import android.content.Intent;
 import com.alllink.home.scan.ScanLibraryActivity;
+import com.alllink.home.scan.HomePlan;
+import org.json.JSONObject;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.util.Base64;
@@ -31,6 +35,9 @@ import kotlin.Unit;
 
 public final class MainActivity extends Activity {
     private static final String PAGE = "http://alllink.invalid/AllLink.html";
+    private static final int PICK_PLAN = 7;
+    private final ExecutorService reader = Executors.newSingleThreadExecutor();
+    private int planRequest;
     private WebView browser;
     private GlassTabBar tabs;
     private GlassBackdropLayout glass;
@@ -53,7 +60,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void openScanLibrary() {
             runOnUiThread(() -> {
                 if (hasWindowFocus() && !isFinishing() && !isDestroyed() && PAGE.equals(browser.getUrl()))
-                    startActivity(new Intent(MainActivity.this, ScanLibraryActivity.class));
+                    startActivityForResult(new Intent(MainActivity.this, ScanLibraryActivity.class), PICK_PLAN);
             });
         }
 
@@ -166,6 +173,24 @@ public final class MainActivity extends Activity {
         glass.getViewTreeObserver().addOnGlobalLayoutListener(this::onViewportChanged);
     }
 
+    private void refreshPlan(boolean open) {
+        int request = ++planRequest;
+        reader.execute(() -> {
+            String scan = HomePlan.selected(getApplicationContext());
+            String payload = scan == null ? "null" : JSONObject.quote(scan);
+            runOnUiThread(() -> {
+                if (request == planRequest && !isDestroyed() && PAGE.equals(browser.getUrl())) {
+                    browser.evaluateJavascript("window.allLinkHomePlan?.(" + payload + "," + open + ")", null);
+                }
+            });
+        });
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code == PICK_PLAN) refreshPlan(result == RESULT_OK);
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         browser = new WebView(this);
@@ -177,6 +202,10 @@ public final class MainActivity extends Activity {
         options.setAllowContentAccess(false);
         options.setSupportMultipleWindows(false);
         browser.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                if (PAGE.equals(url)) refreshPlan(false);
+            }
+
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return request.isForMainFrame();
             }
@@ -203,6 +232,8 @@ public final class MainActivity extends Activity {
 
     @Override public void onDestroy() {
         getSystemService(AccessibilityManager.class).removeTouchExplorationStateChangeListener(onExplore);
+        ++planRequest;
+        reader.shutdownNow();
         ++nextFrame;
         browser.removeCallbacks(updateScrollBackdrop);
         glass.removeAllViews();

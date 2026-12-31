@@ -10,7 +10,7 @@ import android.widget.*
 import java.time.*
 import java.time.format.DateTimeFormatter
 
-/** No camera access, WebView data transfer or storage permission on this screen. */
+/** Selection is native. Only the chosen floor plan is sent to the bundled viewer. */
 class ScanLibraryActivity: Activity() {
     private val store by lazy { ScanStore(this) }
     private val preferences by lazy { getSharedPreferences("scan",MODE_PRIVATE) }
@@ -58,7 +58,7 @@ class ScanLibraryActivity: Activity() {
         if (projects.isEmpty()) {
             list.stack(card().apply {
                 stack(label("还没有保存的房间",16,INK,true))
-                stack(label("保存后，可通过同一扇门拼接下一间。导出 ZIP 后在 3D Studio 的「户型识别」中打开。",14,MUTED),8)
+                stack(label("保存后点「首页看 3D」，也可通过同一扇门拼接下一间。",14,MUTED),8)
             },10)
         }
         val date = DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneId.systemDefault())
@@ -77,6 +77,12 @@ class ScanLibraryActivity: Activity() {
                     background = rounded(0xfff2f6f5.toInt())
                     contentDescription = "墙线预览，橙色门，蓝色窗"
                 },12,145)
+                val active = preferences.getString(HOME_PLAN,null) == project.id
+                stack(action(if (active) "返回首页看 3D" else "首页看 3D",TEAL) {
+                    preferences.edit().putString(HOME_PLAN,project.id).apply()
+                    setResult(RESULT_OK)
+                    finish()
+                },12)
                 stack(row().apply {
                     cell(action("导出 ZIP") { export(project) },1.45f)
                     if (doors.isNotEmpty() && rooms.size < 16)
@@ -160,6 +166,9 @@ class ScanLibraryActivity: Activity() {
             .setMessage(project.title+" 的本机房间数据和照片将被删除，已导出的文件会保留。")
             .setNegativeButton("取消",null).setPositiveButton("删除") { _,_ ->
                 if (!project.folder.deleteRecursively()) message("部分数据无法删除")
+                if (preferences.getString(HOME_PLAN,null) == project.id && !project.folder.exists()) {
+                    preferences.edit().remove(HOME_PLAN).apply()
+                }
                 refresh()
             }.show()
     }

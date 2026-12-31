@@ -51,6 +51,8 @@ async function testOfflineShell(page) {
     return (await cache.keys()).map(request => new URL(request.url).pathname);
   });
   assert.ok(urls.includes('/static/assets/home.webp'));
+  for (const name of ['studio', 'space-model', 'space-render', 'space'])
+    assert.ok(urls.includes('/static/assets/' + name + '.js'));
   assert.ok(await page.locator('#interior-photo').evaluate(img => img.complete && img.naturalWidth > 0));
   assert.ok(urls.includes('/static/app.js') && !urls.some(path => path.startsWith('/api/')));
   console.log('PASS offline web app and movie scene after closing the server');
@@ -296,6 +298,10 @@ async function test() {
       await click('refresh');
       await content('#top', '连接中断');
       assert.equal(await page.locator('.card').count(), 0);
+      await click('space:plan');
+      await content('.spaceHeader', '示例户型');
+      await content('#top', '连接中断');
+      await click('space:photo');
       await page.context().setOffline(false);
       await click('refresh');
       await check(lamp, '15%');

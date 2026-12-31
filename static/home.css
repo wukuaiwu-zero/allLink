@@ -1318,3 +1318,163 @@ output {
     -webkit-backdrop-filter: none;
   }
 }
+
+/* Home views · share one room selector between the flat and cutaway projections. */
+.spaceTools,.spaceModes,.spaceRooms,.spaceHeader,.spaceFoot,.spaceControls {
+  display: flex;
+  align-items: center;
+}
+.spaceTools {
+  gap: 14px;
+  margin: 14px 0 4px;
+  justify-content: space-between;
+}
+.spaceModes {
+  flex: 1;
+  max-width: 410px;
+  border: 1px solid var(--line);
+  background: var(--hint);
+  border-radius: 24px;
+  padding: 3px;
+}
+.spaceModes button,.spaceRooms button,.spaceSource {
+  font-size: 14px;
+  font-weight: 550;
+  white-space: nowrap;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 22px;
+  color: var(--fade);
+}
+.spaceModes button { flex: 1; padding: 0 5px; }
+.spaceModes [aria-pressed='true'] {
+  background: var(--flat);
+  box-shadow: 0 1px 4px #3523001a, inset 0 1px 1px #ffffff26;
+  color: var(--ink);
+}
+.spaceSource {
+  gap: 6px;
+  min-height: 42px;
+  background: var(--flat);
+  box-shadow: var(--polish);
+  color: var(--accent);
+}
+.spaceSource .i { width: 19px; height: 19px; }
+.spaceRooms {
+  gap: 7px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 7px 0 1px;
+}
+.spaceRooms button { flex: none; background: var(--hint); }
+.spaceRooms [aria-pressed='true'] { background: var(--on); color: var(--paper); }
+.hero.spaceHero {
+  height: clamp(404px, 43vw, 600px);
+  padding: 22px 26px 18px;
+  background:
+    radial-gradient(ellipse at 47% 47%, #85b1a447, transparent 70%),
+    radial-gradient(ellipse at 98% 10%, #927d5e3b, transparent 60%),
+    linear-gradient(145deg, #223c40, #223635 51%, #101d24);
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0,1fr);
+  justify-content: stretch;
+  gap: 0;
+}
+.spaceHero:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(#e4fff830 .85px, transparent 1px) center/21px 21px;
+  pointer-events: none;
+}
+.spaceHeader,.spaceFoot { position: relative; justify-content: space-between; gap: 8px; }
+.spaceHeader>div { min-width: 0; }
+.spaceHeader h2 {
+  font-size: 21px;
+  font-weight: 560;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 0;
+}
+.spaceHeader p,.spaceHint { margin: 3px 0 0; font-size: 13px; color: #e7faf1ce; }
+.spaceHeader button:first-of-type { margin-left: auto; }
+.spaceGlass,.spaceLabel {
+  flex-shrink: 0;
+  background: linear-gradient(145deg, #ffffff24, #ffffff08),#07181d38;
+  border-radius: 22px;
+  box-shadow: inset 0 1px 1px #ffffff61, inset 0 -1px 1px #ffffff1f, 0 4px 18px #1724171f;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-size: 13px;
+}
+button.spaceGlass { min-height: 38px; padding: 0 12px; gap: 4px; }
+.spaceControls button { width: 42px; height: 40px; font-size: 21px; }
+.spaceGlass .i { width: 18px; height: 18px; }
+#spaceStage {
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+#spaceStage:active { cursor: grabbing; }
+#spaceStage canvas {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  filter: drop-shadow(0 8px 10px #081e2080);
+}
+#spaceStage .spaceLabel {
+  position: absolute;
+  transform: translate(-50%,-50%);
+  padding: 5px 10px;
+  font-size: 13px;
+  display: block;
+  color: #172d2a;
+  background: #fffcf1e8;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: min(32%,140px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  touch-action: none;
+  box-shadow: inset 0 1px 0 #fff,0 3px 10px #2c241439;
+}
+@media (max-width: 760px) {
+  .spaceTools { margin: -4px 0 0; gap: 9px; position: relative; }
+  .spaceModes button,.spaceRooms button,.spaceSource { font-size: 13px; }
+  .spaceModes { max-width: none; }
+  .hero.spaceHero {
+    padding: calc(66px + env(safe-area-inset-top)) var(--pad) 34px;
+    height: calc(clamp(410px,56vh,540px) + env(safe-area-inset-top));
+  }
+  .spaceHeader h2 { font-size: 19px; }
+  .spaceHeader p,.spaceHint { font-size: 12px; }
+  .native-tabs .spaceHero { background-image: linear-gradient(#30251c,transparent 18%),radial-gradient(ellipse at 40% 55%, #406461,#16272b 85%); }
+  #spaceStage { margin: 0 calc(var(--pad) * -1 + 5px); }
+  .spaceControls button { width: 38px; }
+}
+.hero.spaceHero.tall { height: max(480px, calc(90vh - 85px)); }
+@media(max-width:355px) {
+  .spaceHint,.spaceHeader p { font-size: 11px; }
+  button.spaceGlass { font-size: 12px; padding: 0 8px; }
+  .spaceModes button { font-size: 12px; }
+}
+@media (max-width:760px) {
+  .spaceTools + .sectionTitle { margin: 6px 0 5px; }
+  .spaceTools ~ .sceneGrid .scene { height: 68px; gap: 4px; }
+  .spaceTools ~ .deviceHead { margin: 9px 0 8px; }
+  .spaceTools ~ .deviceHead .sectionTitle { margin-bottom: 2px; }
+}
+@media (max-width:760px) and (min-height:721px) {
+  .hero:not(.spaceHero) {
+    height: calc(clamp(244px, min(65vw, 30vh), 320px) + env(safe-area-inset-top));
+    gap: 14px;
+  }
+}

@@ -312,7 +312,8 @@ const optics = (() => {
     // without device labels appearing behind the navigation labels.
     const main = document.querySelector('main');
     if (w <= 760) main.style.setProperty('--cut', cut - main.getBoundingClientRect().top + 'px');
-    if (!liquid()) return;
+    // The image may finish decoding before the deferred home scripts configure the surface.
+    if (!liquid() || !gpu) return;
     const room = photoRect();
     for (const el of nodes) {
       const nav = rail.contains(el);

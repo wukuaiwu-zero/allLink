@@ -154,3 +154,43 @@ internal class SurveyGeometry(val cameraHeight: Double, var ceiling: Double) {
         return Placement(scale,turn,target.center - local.center.rotated(turn))
     }
 }
+
+// Validate a copy before applying, so an invalid drag cannot damage the last
+// good outline. Keep the correspondence with the camera and the undo history.
+internal fun SurveyGeometry.replaceOutline(points: List<XZ>) {
+    require(openings.isEmpty() && objects.isEmpty()) { "请先撤销门窗和家具标记" }
+    require(points.size == corners.size) { "角点数量不一致" }
+    val next = SurveyGeometry(cameraHeight, ceiling)
+    points.forEach {
+        require(it.length in .25..12.0) { "墙角应在镜头 0.25 至 12 米内" }
+        next.mark(it)
+    }
+    next.validate()
+    require(next.area*area > 0) { "请保持原来的标点顺序" }
+    corners.clear()
+    corners.addAll(next.corners)
+}
+
+// Fit one pair of axes to a rotated rectangular or orthogonal room. Average
+// angle modulo 90 degrees, weighted by edge length. Never square a slanted room.
+internal fun squareWalls(points: List<XZ>): List<XZ> {
+    val walls = points.mapIndexed { i,p -> Wall(p,points[(i+1)%points.size]) }
+    val axis = atan2(walls.sumOf { it.width*sin(4*it.edge.angle) },
+        walls.sumOf { it.width*cos(4*it.edge.angle) })/4
+    val local = points.map { it.rotated(-axis) }
+    val horizontal = walls.map {
+        val direction = it.tangent.rotated(-axis)
+        require(min(abs(direction.x),abs(direction.z)) <= sin(Math.toRadians(12.0))) {
+            "包含斜墙或偏差过大，请手动拖动墙角"
+        }
+        abs(direction.x) > abs(direction.z)
+    }
+    return local.mapIndexed { i, point ->
+        val prev = (i+points.size-1)%points.size
+        val next = (i+1)%points.size
+        require(horizontal[prev] != horizontal[i]) { "有连续同向墙线，请手动调整" }
+        val a = (local[prev]+point)*.5
+        val b = (local[next]+point)*.5
+        (if (horizontal[i]) XZ(a.x,b.z) else XZ(b.x,a.z)).rotated(axis)
+    }
+}
