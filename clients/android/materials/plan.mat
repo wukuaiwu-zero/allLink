@@ -1,0 +1,13 @@
+// Filament 1.56.0: matc -p mobile -a opengl -o app/src/main/native/plan.filamat materials/plan.mat
+material {
+    name : AllLinkPlan,
+    shadingModel : unlit,
+    requires : [ color ],
+    culling : none
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = getColor();
+    }
+}

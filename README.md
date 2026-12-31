@@ -1,19 +1,28 @@
-# AllLink 0.1.9 · 家庭中枢预览版
+# AllLink 0.1.10 · 家庭中枢预览版
 
-在一个仓库里维护五个平台的客户端、一个家庭中枢和一套中文界面。客户端使用各系统的 WebView 加载内置页面。首次打开就是可操作的体验家庭，离线演示无需安装 Python、配置大模型或提供厂商账号。
+仓库包含五个平台的客户端、家庭中枢和网页管理端。Android 使用 Kotlin 原生界面。iOS、macOS、Windows 和 HarmonyOS 目前仍加载内置网页。首次打开就是可操作的体验家庭，离线演示无需安装 Python、配置大模型或提供厂商账号。
 
 ## 版本维护
 
 每轮改动按补丁版本递增一次。打包前执行 `python3 scripts/version.py --bump`，同步各端版本、构建号和离线缓存，再运行 `python3 scripts/package.py`。用 `python3 scripts/version.py` 检查一致性。完成测试后提交并推送当前分支，构建产物留在仓库外。
 
+## 安卓原生版
+
+Android 0.1.10 使用 Kotlin、Jetpack Compose、原生 Canvas 和 Filament。应用直接调用家庭中枢的 HTTP 接口，断开连接后可以在本机使用体验家庭。相机测绘继续使用 Camera2 和方向传感器，扫描项目及照片仍在应用的私有目录中。
+
+- 从旧版本覆盖更新时请保留应用数据，使用相同签名。原生版会读取已保存的扫描项目和已选择的首页户型。原网页的配对密钥、体验家庭编辑、历史及外观设置不会自动迁移。若曾连接中枢，请重新配对。中枢上的设备和场景仍由中枢保存。
+- 手机预览包在 `clients/android` 下运行 `./gradlew :app:assemblePreview :app:testDebugUnitTest :app:lintDebug`。回仓库根目录运行 `python3 scripts/verify_android.py`，检查版本、资源、渲染库及编译代码是否含有网页或 WebView 引用。预览版使用本机调试签名和 R8 精简，适合本机覆盖更新，不用于应用商店。
+- 安卓工程从仓库读取客厅图，原生项目中的 `demo.json` 与 `icons.json` 分别是演示数据和矢量路径。更新公用素材时可运行 `python3 scripts/android_assets.py` 同步它们。安卓正常构建无需生成 HTML。原生三维材质源在 `clients/android/materials/plan.mat`，使用 Filament 1.56.0 的材质编译工具生成 `plan.filamat`。
+- 原生版支持平面图、立体剖视、单间查看、缩放旋转和按房间筛选设备。模型以低墙和近似家具展示，模型物件暂未和实际设备逐一绑定。请用真实房间复测尺寸。
+
 ## 首页户型
 
 首页可切换「实景」「2D 平面」「3D 户型」。实景沿用内置客厅图。没有选择本机项目时，平面图和立体图会明确显示「示例户型」。安卓点首页「扫描」进入本机项目，保存房间后点「首页看 3D」。iOS 点项目后选择同名操作。可以继续使用原来的 ZIP 导出。
 
-- 三维视图单指旋转和俯仰，两指缩放、平移。平面图支持单指平移和两指缩放。可用加减、复位和展开按钮。点房间、名称或下方房间按钮单独查看，点「全屋」返回。没有 WebGL 时自动转为平面图。
+- 三维视图单指旋转和俯仰，两指缩放、平移。平面图支持单指平移和两指缩放。可用加减、复位和展开按钮。点房间、名称或下方房间按钮单独查看，点「全屋」返回。安卓使用原生 OpenGL ES 渲染。网页端没有 WebGL 时自动转为平面图。
 - 单间显示估算面积、层高，按同名房间筛选已有设备。设备操作仍在原设备面板完成。户型数据保留项目、房间和物件 ID，尚未把具体家电绑定到模型。为看清室内，3D 采用低墙剖视，墙厚和家具外形仅为示意。
 - 手机只记录选中项目编号和视图偏好，重开时读取本机户型。页面不接收扫描照片，也不会把户型发送至中枢。删除当前项目会清除选择。浏览器的「导入」可选解压后的 scan.json 或单间 roomplan.json（8 MB 以内），会替换本浏览器上次导入的几何数据。选「移除户型」清除，不影响源文件。
-- 几何解析、墙体开口、家具网格由 Smart Home 3D Studio 提供。可在已安装依赖的同级 smart-home-3d-studio 目录就绪后，在 AllLink 运行 `node scripts/sync-studio.cjs` 更新 `static/assets/studio.js`，其中包含 earcut 的 ISC 许可。正常打包和离线运行直接用仓库内副本。打包后执行 `node tests/space.cjs` 和 `TEST_BROWSER=webkit node tests/space.cjs` 测试首页。
+- 网页端的几何解析、墙体开口、家具网格由 Smart Home 3D Studio 提供。可在已安装依赖的同级 smart-home-3d-studio 目录就绪后，在 AllLink 运行 `node scripts/sync-studio.cjs` 更新 `static/assets/studio.js`，其中包含 earcut 的 ISC 许可。正常打包和离线运行直接用仓库内副本。打包后执行 `node tests/space.cjs` 和 `TEST_BROWSER=webkit node tests/space.cjs` 测试首页。
 
 ## 扫描我的家
 
@@ -45,7 +54,7 @@
 
 点击右上角的月亮或太阳即可切换主题，也可以在「设置 → 外观」中选择「跟随系统」。设备开关、房间选择和面板开合采用弹簧动画，系统开启减少动态效果后会直接切换。主题和材质偏好仅保存在本机。在「设置 → 外观 → 材质」切换默认的液态玻璃与可选的磨砂玻璃。
 
-- Android 手机接入原生浮动导航，支持拖动选项。启用触摸探索或较大字体时使用带语义标签的网页导航。原生部分取自 liquid-glass-android 的 `c2c16d1`，源码与许可位于 `clients/android/app/src/main/java/dev/liquidglass/`。透明边缘允许点击穿透。
+- Android 手机接入原生浮动导航，支持拖动选项。启用触摸探索或较大字体时使用 Compose 无障碍导航。原生部分取自 liquid-glass-android 的 `c2c16d1`，源码与许可位于 `clients/android/app/src/main/java/dev/liquidglass/`。透明边缘允许点击穿透。
 - Windows 版从 liquid-glass-windows 的 `0f3e481` 引入 `GlassSpring.cs`，由 C# 计算动画曲线并交给 WebView2 播放，许可在 `clients/windows/LiquidGlass-LICENSE`。保留现有 WinForms 容器。
 - `static/assets/optics.js` 将 Android 的 `GlassShader.kt` 和 Windows 的 `GlassLens.hlsl` 中的液态光学计算移植到 WebGL。浮动导航采样浅色或深色背景，照片上的按钮采样客厅图对应位置，通过圆角距离场计算边缘折射、放大、色散和随指针移动的高光。正文和图标独立绘制。无 WebGL 时采用 Canvas 2D 分层采样，减少透明度模式下停用折射。
 - Android 原生底栏随材质选择在 `LIQUID` 和 `FROSTED` 间切换。Android 13 及以上使用 AGSL 着色器，不支持时由原生库降级绘制。共享弹簧曲线位于 `static/assets/glass.js`，文件包含两套库随界面分发的 MIT 许可。
@@ -71,7 +80,7 @@ python -m uvicorn core.main:app --host 127.0.0.1 --port 8000
 
 浏览器打开 [本机中枢](http://127.0.0.1:8000/)，点击「体验家庭」输入配对密钥。未配置 `HUB_TOKEN` 时，第一次启动会把随机密钥写入服务器的 `.alllink/hub-token`。自定义时请使用随机的至少 16 位 ASCII 字符。请勿将密钥、真实配置或设备数据提交到仓库。
 
-其他手机或电脑需要连接时，在可信局域网内将启动命令中的 127.0.0.1 改为 0.0.0.0，并在客户端使用运行中枢电脑的实际地址，例如 `http://192.168.1.10:8000`。HTTP、WS 为明文传输，请勿将端口映射到公网。所有配对端共享控制权限，开启「记住密钥」会保存在本地 WebView 或浏览器存储中。仅在私人设备上使用。断开连接会清除该端保存的密钥。
+其他手机或电脑需要连接时，在可信局域网内将启动命令中的 127.0.0.1 改为 0.0.0.0，并在客户端使用运行中枢电脑的实际地址，例如 `http://192.168.1.10:8000`。HTTP、WS 为明文传输，请勿将端口映射到公网。所有配对端共享控制权限，开启「记住密钥」会保存在当前客户端的本地存储中。仅在私人设备上使用。断开连接会清除该端保存的密钥。
 
 - 同一中枢上的客户端共用房间、场景与操作记录。首页每 20 秒轮询，也可点「刷新」。设备面板打开时会暂停轮询。
 - 每日定时采用中枢所在时区，单进程每 10 秒检查一次。同一天同一场景最多自动执行一次。服务停机错过执行分钟后不补执行。请只启用一个 Uvicorn worker。场景逐项执行，失败会列出具体设备，已执行的动作不回滚。
@@ -122,12 +131,12 @@ python agents/pc_agent.py --hub ws://192.168.1.10:8000 --id windows-pc --name "�
 
 ## 五端工程
 
-共享界面在 `static/`，中枢在 `core/`，设备代理在 `agents/`。每次修改前端后，在仓库根目录运行 `python3 scripts/package.py`，生成独立 HTML，刷新 iOS、Android 与 HarmonyOS 工程的内置资源。源代码发布压缩包已经附带生成结果。
+网页界面在 `static/`，中枢在 `core/`，设备代理在 `agents/`。每次修改前端后，在仓库根目录运行 `python3 scripts/package.py`，生成独立 HTML，刷新 iOS 与 HarmonyOS 工程的内置资源。源代码发布压缩包已经附带生成结果。
 
 | 平台 | 工程和构建方式 |
 | --- | --- |
 | macOS 13+ | `clients/macos` 使用 AppKit 和 WKWebView。在 Mac 执行 `scripts/macos.sh` 生成 `build/macos/AllLink.app`，同时支持 Intel 与 Apple Silicon。使用本地临时签名，未经公证。 |
-| Android 8+ | `clients/android` 使用 Java、Kotlin 和系统 WebView。JDK 17、Android SDK 34，在该目录执行 `./gradlew :app:assembleDebug`，产物在 `app/build/outputs/apk/debug/`。调试签名仅供试用。 |
+| Android 8+ | `clients/android` 使用 Kotlin、Compose 和 Filament，需 JDK 17、Android SDK 34。执行 `./gradlew :app:assemblePreview`，产物在 `app/build/outputs/apk/preview/app-preview.apk`。 |
 | Windows x64 | `clients/windows` 使用 WinForms 和 WebView2。安装 .NET 10 SDK 后执行 `dotnet publish clients/windows -c Release -o build/windows`。EXE 包含 .NET 运行库，系统需要 Edge WebView2 Runtime。 |
 | iOS 16+ | `clients/ios` 使用 UIKit 和 WKWebView。在安装 Xcode 和 iOS SDK 的 Mac 上打开 `AllLink.xcodeproj`，选择 AllLink 和模拟器运行。也可从仓库根目录执行 `scripts/ios.sh`。真机需配置开发团队、可用的 Bundle ID 和签名。 |
 | HarmonyOS | `clients/harmonyos` 使用 ArkTS Stage 和 ArkWeb，目标 API 15，最低 API 12。用 DevEco Studio 打开该目录，安装匹配的 SDK，同步项目，选择签名配置后构建和调试。在已配置 DevEco 的 Mac 上设置 `DEVECO_SDK_HOME` 和 `HVIGORW` 后也可运行 `scripts/harmonyos.sh`。 |
@@ -140,7 +149,7 @@ python agents/pc_agent.py --hub ws://192.168.1.10:8000 --id windows-pc --name "�
 
 ### 两个鸿蒙构建目标
 
-- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.9。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
+- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.10。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
 - `scripts/openharmony.sh` 在临时目录用同一套 ArkTS 和页面，针对 OpenHarmony 的 default 和 tablet 设备配置执行 Hvigor Release 构建。这个额外的未签名 HAP 仅用于 OpenHarmony 开发验证。它不能作为零售版 HarmonyOS 手机的安装包。
 - OpenHarmony 构建测试使用 macOS ARM64 版 5.0.3.135 公共 SDK、Node 22、JDK 17 和 Hvigor 5.15.5。环境变量 `OHOS_BASE_SDK_HOME` 指向包含 `15/ets`、`15/js`、`15/native`、`15/toolchains`、`15/previewer` 的完整 SDK 根目录，`HVIGOR_MODULES` 指向已安装 `@ohos/hvigor` 与 `@ohos/hvigor-ohos-plugin` 的 node_modules 目录。构建结果在 `build/oh/AllLink-unsigned.hap`，脚本会检查内置页面和字节码入口。
 

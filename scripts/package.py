@@ -1,4 +1,4 @@
-"""Freeze shared web assets for all five native clients (no CDN or local server)."""
+"""Freeze shared web assets for clients that embed the offline page (no CDN or local server)."""
 
 import base64
 import re
@@ -35,7 +35,6 @@ def bundle():
     BUNDLE.write_bytes(html.encode("utf-8"))
     for dest in (
         "ios",
-        "android/app/src/main/assets",
         "harmonyos/entry/src/main/resources/rawfile",
     ):
         directory = ROOT / "clients" / dest

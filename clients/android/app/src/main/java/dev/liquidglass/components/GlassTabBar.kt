@@ -91,7 +91,7 @@ class GlassTabBar @JvmOverloads constructor(
 
     private val renderer = GlassRenderer()
 
-    // An embedded WebView can omit composited layers in software snapshots.
+    // Software snapshots can omit hardware-composited layers.
     // Use the exact wallpaper crop as a sharp sampler in liquid mode.
     private var wallpaper: GlassBackdropLayout.BackdropPair? = null
     private val wallpaperTransform = Matrix()
@@ -213,7 +213,7 @@ class GlassTabBar @JvmOverloads constructor(
         val segW = innerW / items.size.coerceAtLeast(1)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                // AllLink: allow WebView taps and scrolls through the transparent margins.
+                // AllLink: allow content taps and scrolls through the transparent margins.
                 if (event.x !in marginH..(width - marginH) || event.y !in barTop..(barTop + barH)) return false
                 held = true
                 dragged = false

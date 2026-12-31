@@ -196,16 +196,3 @@ internal class ScanStore(context: Context) {
 }
 
 internal const val HOME_PLAN = "home-project"
-
-// Never serialize the camera poses, JPEG paths or source files into the WebView.
-object HomePlan {
-    @JvmStatic fun selected(context: Context): String? {
-        val id = context.getSharedPreferences("scan", Context.MODE_PRIVATE)
-            .getString(HOME_PLAN,null) ?: return null
-        return runCatching {
-            val scan = ScanStore(context).project(id)
-            scan.rooms.forEach { it.put("photos", JSONArray()).remove("station") }
-            scan.data.toString()
-        }.getOrNull()
-    }
-}

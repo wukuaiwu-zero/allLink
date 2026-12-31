@@ -1,4 +1,4 @@
-"""Check that each package or native project contains the exact same current UI."""
+"""Check native Android and the packaged interface of the remaining clients."""
 
 import io
 import json
@@ -9,6 +9,7 @@ import zlib
 from pathlib import Path
 from zipfile import ZipFile
 
+from verify_android import verify_android
 from version import release
 
 root = Path(__file__).resolve().parents[1]
@@ -44,13 +45,13 @@ def windows():
     marker = exe.index(bytes.fromhex("8b1202b96a612038727b930214d7a032"))
     bundle = io.BytesIO(exe)
     bundle.seek(struct.unpack_from("<q", exe, marker - 8)[0])
-    major, minor, count = struct.unpack("<III", bundle.read(12))
+    major, _minor, count = struct.unpack("<III", bundle.read(12))
     check("Windows bundle format", major >= 6 and 0 < count < 10000)
     string(bundle)
     bundle.read(40)
     names = set()
     for i in range(count):
-        start, size, compressed, kind = struct.unpack("<qqqB", bundle.read(25))
+        start, size, compressed, _kind = struct.unpack("<qqqB", bundle.read(25))
         name = string(bundle).replace("\\", "/").split("/")[-1]
         names.add(name)
         if name == "AllLink.dll":
@@ -121,13 +122,7 @@ def main():
         (build / "macos/AllLink.app/Contents/Resources/AllLink.html").read_bytes()
         == html,
     )
-    with ZipFile(clients / "android/app/build/outputs/apk/debug/app-debug.apk") as apk:
-        check(
-            "Android APK",
-            apk.testzip() is None
-            and "classes.dex" in apk.namelist()
-            and apk.read("assets/AllLink.html") == html,
-        )
+    verify_android()
     with ZipFile(build / "oh/AllLink-unsigned.hap") as hap:
         manifest = json.loads(hap.read("module.json"))
         check(

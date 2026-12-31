@@ -3,6 +3,12 @@ apply plugin: 'org.jetbrains.kotlin.android'
 
 dependencies {
     implementation 'androidx.annotation:annotation:1.8.2'
+    implementation 'androidx.activity:activity-compose:1.9.1'
+    implementation 'androidx.compose.material3:material3:1.2.1'
+    implementation 'androidx.compose.ui:ui:1.6.8'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.4'
+    implementation 'com.google.android.filament:filament-android:1.56.0'
+    testImplementation 'org.json:json:20240303'
     testImplementation 'junit:junit:4.13.2'
 }
 
@@ -10,15 +16,35 @@ android {
     kotlinOptions { jvmTarget = '17' }
     namespace 'com.alllink.home'
     compileSdk 34
+    buildFeatures { compose true; buildConfig true }
+    composeOptions { kotlinCompilerExtensionVersion '1.5.15' }
+    sourceSets.main.assets.srcDirs = ['src/main/native', "$buildDir/generated/home"]
+    buildTypes {
+        // Same signing identity as the local debug builds, without unused support code.
+        preview {
+            initWith release
+            signingConfig signingConfigs.debug
+            minifyEnabled true
+            shrinkResources true
+            matchingFallbacks = ['release']
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
     defaultConfig {
         applicationId 'com.alllink.home'
         minSdk 26
         targetSdk 34
-        versionCode 10
-        versionName "0.1.9"
+        versionCode 11
+        versionName "0.1.10"
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+tasks.register('copyHomePhoto', Sync) {
+    from('../../../static/assets/home.webp')
+    into(layout.buildDirectory.dir("generated/home"))
+}
+preBuild.dependsOn 'copyHomePhoto'
