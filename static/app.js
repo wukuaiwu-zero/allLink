@@ -856,6 +856,7 @@
     </div>`;
   }
   function settingsPage() {
+    const androidScan = typeof window.AllLinkChrome?.openScanLibrary === 'function';
     const name = !link
       ? '本机体验家庭'
       : offline
@@ -869,11 +870,11 @@
     ${link ? `<div class="row">${button('刷新', 'refresh', 'neutral grow')}${button('断开连接', 'disconnect', 'neutral grow')}</div>` : ''}
     </div>
     ${integrationPanel()}
-    ${window.webkit?.messageHandlers?.allLinkScan ? `
+    ${androidScan || window.webkit?.messageHandlers?.allLinkScan ? `
     <div class="sectionTitle"><h2>家庭空间</h2></div>
     <div class="panel">
       <div class="row wrap">${symbol('scan-line', 'blue')}
-        <div class="grow"><h3>扫描我的家</h3><p class="sub">用激光雷达采集户型与照片，在本机管理和导出项目。</p></div>
+        <div class="grow"><h3>扫描我的家</h3><p class="sub">${androidScan ? '用相机对准墙角，生成户型、标记门窗并拍照。' : '用激光雷达采集户型与照片，在本机管理和导出项目。'}</p></div>
         ${button('扫描与导出', 'roomScan', 'primary')}
       </div>
     </div>` : ''}
@@ -914,7 +915,7 @@
         .join('')}</div>
     </div></div>
     <div class="sectionTitle"><h2>关于 AllLink</h2></div>
-    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.7 · Liquid Glass</small></div>
+    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.8 · Liquid Glass</small></div>
     <p class="sub">体验家庭演示客厅、卧室与书房。连接中枢后，以 Home Assistant 实际提供的设备能力为准。定时任务需要中枢保持运行。</p>
     ${link ? '' : button('恢复初始体验家庭', 'reset', 'neutral')}
     </div>`;
@@ -1002,7 +1003,8 @@
     const id = $('#sheet').dataset.device;
     switch (op) {
       case 'roomScan':
-        window.webkit?.messageHandlers?.allLinkScan?.postMessage('open');
+        if (typeof window.AllLinkChrome?.openScanLibrary === 'function') window.AllLinkChrome.openScanLibrary();
+        else window.webkit?.messageHandlers?.allLinkScan?.postMessage('open');
         break;
       case 'close':
         close();

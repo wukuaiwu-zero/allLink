@@ -81,6 +81,18 @@ async function test() {
     const probe = await browser.newPage();
     await probe.goto(app);
     assert.equal(await probe.evaluate(fs.readFileSync('tests/native-scene.js', 'utf8')), 'PASS');
+    await probe.evaluate(() => {
+      window.AllLinkChrome = {
+        supportsTabs: () => false,
+        update() {},
+        openScanLibrary() { window.scanOpened = true; },
+      };
+      document.querySelector('[data-do="go:settings"]').click();
+    });
+    await probe.locator('[data-do="roomScan"]').click();
+    await probe.waitForFunction(() => window.scanOpened === true);
+    assert.ok((await probe.locator('#view').innerText()).includes('用相机对准墙角'));
+    console.log('PASS Android scan library bridge');
     await probe.close();
     console.log('PASS', engine.name(), 'native scene test script');
     await page.emulateMedia({ colorScheme: 'light' });
@@ -111,6 +123,7 @@ async function test() {
       page.evaluate(() => document.querySelector('#glass-wall').toDataURL().slice(-600));
     const sharp = await wallpaper();
     await click('go:settings');
+    assert.equal(await page.locator('[data-do="roomScan"]').count(), 0);
     await click('finish:frosted');
     assert.equal(await finish(), 'frosted');
     assert.equal(await page.locator('#glass-optics').isVisible(), false);

@@ -1,7 +1,10 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
-dependencies { implementation 'androidx.annotation:annotation:1.8.2' }
+dependencies {
+    implementation 'androidx.annotation:annotation:1.8.2'
+    testImplementation 'junit:junit:4.13.2'
+}
 
 android {
     kotlinOptions { jvmTarget = '17' }
@@ -11,8 +14,8 @@ android {
         applicationId 'com.alllink.home'
         minSdk 26
         targetSdk 34
-        versionCode 8
-        versionName "0.1.7"
+        versionCode 9
+        versionName "0.1.8"
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

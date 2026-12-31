@@ -1,6 +1,8 @@
 package com.alllink.home;
 
 import android.app.Activity;
+import android.content.Intent;
+import com.alllink.home.scan.ScanLibraryActivity;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.util.Base64;
@@ -48,6 +50,13 @@ public final class MainActivity extends Activity {
     // Only the embedded local page drives navigation. The bridge exposes no
     // device operations, files, credentials or arbitrary command execution.
     public final class Navigation {
+        @JavascriptInterface public void openScanLibrary() {
+            runOnUiThread(() -> {
+                if (hasWindowFocus() && !isFinishing() && !isDestroyed() && PAGE.equals(browser.getUrl()))
+                    startActivity(new Intent(MainActivity.this, ScanLibraryActivity.class));
+            });
+        }
+
         @JavascriptInterface public boolean supportsTabs() {
             return !getSystemService(AccessibilityManager.class).isTouchExplorationEnabled()
                     && getResources().getConfiguration().fontScale <= 1.3f;

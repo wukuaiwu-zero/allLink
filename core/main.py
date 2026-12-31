@@ -51,7 +51,7 @@ app = FastAPI(
     lifespan=lifespan,
     title="AllLink Hub 0.1",
     description="跨平台 AI 智能家居与音频中枢服务",
-    version="0.1.7",
+    version="0.1.8",
 )
 
 
@@ -123,7 +123,7 @@ async def service_worker():
 async def health() -> Dict[str, Any]:
     return {
         "status": "ok",
-        "version": "0.1.7",
+        "version": "0.1.8",
     }
 
 
