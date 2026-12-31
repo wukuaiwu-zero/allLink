@@ -34,7 +34,6 @@ def bundle():
         raise RuntimeError("Unbundled resource in client")
     BUNDLE.write_bytes(html.encode("utf-8"))
     for dest in (
-        "ios",
         "harmonyos/entry/src/main/resources/rawfile",
     ):
         directory = ROOT / "clients" / dest

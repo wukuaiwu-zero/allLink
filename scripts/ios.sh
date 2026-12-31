@@ -2,7 +2,6 @@
 # Builds a Simulator app by default. The optional device build is unsigned.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ -f scripts/package.py ]]; then python3 scripts/package.py; fi
 case "${1:-simulator}" in
   simulator)
     sdk=iphonesimulator
@@ -31,7 +30,6 @@ if ! xcodebuild -project clients/ios/AllLink.xcodeproj -scheme AllLink -configur
 fi
 app="build/ios/Build/Products/$configuration-$sdk/AllLink.app"
 test -x "$app/AllLink"
-cmp clients/ios/AllLink.html "$app/AllLink.html"
-cmp tests/native-scene.js "$app/native-scene.js"
+python3 scripts/verify_apple.py "$app"
 test "$(/usr/libexec/PlistBuddy -c 'Print :DTPlatformName' "$app/Info.plist")" = "$sdk"
 echo "Verified $app"

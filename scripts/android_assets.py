@@ -38,7 +38,8 @@ def refresh():
         (assets / "sample.js").read_text().split("const sampleHome = ")[1].rstrip(";\n")
     )
     for name, value in [("demo", json.loads(sample)), ("icons", paths)]:
-        (dest / (name + ".json")).write_text(
+        folder = root / "clients/shared" if name == "demo" else dest
+        (folder / (name + ".json")).write_text(
             json.dumps(value, ensure_ascii=False, indent=2) + "\n"
         )
     (dest / "Lucide-LICENSE.txt").write_text(license.strip() + "\n")

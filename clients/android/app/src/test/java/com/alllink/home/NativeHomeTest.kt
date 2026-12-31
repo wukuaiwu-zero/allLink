@@ -9,7 +9,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeHomeTest {
-    private val sample = File("src/main/native/demo.json").readText()
+    private val sample = File("../../shared/demo.json").readText()
 
     private fun home() = Household(JSONObject(sample))
 

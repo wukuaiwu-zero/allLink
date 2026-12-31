@@ -5,6 +5,12 @@
     objectVersion = 56;
     objects = {
 /* Begin PBXBuildFile section */
+        AC0000000000000000000005 = {isa = PBXBuildFile; fileRef = AB0000000000000000000005; };
+        AC0000000000000000000004 = {isa = PBXBuildFile; fileRef = AB0000000000000000000004; };
+        AC0000000000000000000003 = {isa = PBXBuildFile; fileRef = AB0000000000000000000003; };
+        AC0000000000000000000002 = {isa = PBXBuildFile; fileRef = AB0000000000000000000002; };
+        AC0000000000000000000001 = {isa = PBXBuildFile; fileRef = AB0000000000000000000001; };
+        AC0000000000000000000000 = {isa = PBXBuildFile; fileRef = AB0000000000000000000000; };
         AA0000000000000000000017 = {isa = PBXBuildFile; fileRef = AA0000000000000000000007; };
         AA0000000000000000000018 = {isa = PBXBuildFile; fileRef = AA0000000000000000000008; };
         AA0000000000000000000011 = {isa = PBXBuildFile; fileRef = AA0000000000000000000001; };
@@ -13,18 +19,30 @@
         AA0000000000000000000014 = {isa = PBXBuildFile; fileRef = AA0000000000000000000006; };
 /* End PBXBuildFile section */
 /* Begin PBXFileReference section */
+        AB0000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../apple/Space.swift"; sourceTree = "<group>"; };
+        AB0000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../apple/Plan.swift"; sourceTree = "<group>"; };
+        AB0000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../apple/Hub.swift"; sourceTree = "<group>"; };
+        AB0000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../apple/Household.swift"; sourceTree = "<group>"; };
+        AB0000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../apple/Dashboard.swift"; sourceTree = "<group>"; };
+        AB0000000000000000000000 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../apple/Controls.swift"; sourceTree = "<group>"; };
         AA0000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomScanner.swift; sourceTree = "<group>"; };
         AA0000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanPackage.swift; sourceTree = "<group>"; };
         AA0000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
-        AA0000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = text.html; path = AllLink.html; sourceTree = "<group>"; };
+        AA0000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = text.json; path = "../shared/demo.json"; sourceTree = "<group>"; };
         AA0000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
         AA0000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
         AA0000000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AllLink.app; sourceTree = BUILT_PRODUCTS_DIR; };
-        AA0000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "native-scene.js"; path = "../../tests/native-scene.js"; sourceTree = "<group>"; };
+        AA0000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = file; path = "../../static/assets/home.webp"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 /* Begin PBXGroup section */
         AA0000000000000000000020 = {isa = PBXGroup; children = (
             AA0000000000000000000001,
+            AB0000000000000000000005,
+            AB0000000000000000000004,
+            AB0000000000000000000003,
+            AB0000000000000000000002,
+            AB0000000000000000000001,
+            AB0000000000000000000000,
             AA0000000000000000000007,
             AA0000000000000000000008,
             AA0000000000000000000002,
@@ -57,6 +75,12 @@
 /* Begin PBXSourcesBuildPhase section */
         AA0000000000000000000031 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (
             AA0000000000000000000011,
+            AC0000000000000000000005,
+            AC0000000000000000000004,
+            AC0000000000000000000003,
+            AC0000000000000000000002,
+            AC0000000000000000000001,
+            AC0000000000000000000000,
             AA0000000000000000000017,
             AA0000000000000000000018,
         ); runOnlyForDeploymentPostprocessing = 0; };
@@ -92,8 +116,8 @@
         AA0000000000000000000061 = {isa = XCBuildConfiguration; buildSettings = {
             ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
             CODE_SIGN_STYLE = Automatic;
-            CURRENT_PROJECT_VERSION = 11;
-            MARKETING_VERSION = 0.1.10;
+            CURRENT_PROJECT_VERSION = 12;
+            MARKETING_VERSION = 0.1.11;
             INFOPLIST_FILE = Info.plist;
             PRODUCT_BUNDLE_IDENTIFIER = com.alllink.home;
             PRODUCT_NAME = AllLink;
@@ -103,8 +127,8 @@
         AA0000000000000000000062 = {isa = XCBuildConfiguration; buildSettings = {
             ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
             CODE_SIGN_STYLE = Automatic;
-            CURRENT_PROJECT_VERSION = 11;
-            MARKETING_VERSION = 0.1.10;
+            CURRENT_PROJECT_VERSION = 12;
+            MARKETING_VERSION = 0.1.11;
             INFOPLIST_FILE = Info.plist;
             PRODUCT_BUNDLE_IDENTIFIER = com.alllink.home;
             PRODUCT_NAME = AllLink;

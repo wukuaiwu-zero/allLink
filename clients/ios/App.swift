@@ -1,11 +1,11 @@
+import SwiftUI
 import UIKit
-import WebKit
 
-@main
-final class App: UIResponder, UIApplicationDelegate {
-    func application(_ application: UIApplication,
-                     configurationForConnecting session: UISceneSession,
-                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+@main final class App: UIResponder, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication, configurationForConnecting session: UISceneSession,
+        options connectionOptions: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: "AllLink", sessionRole: session.role)
         configuration.delegateClass = SceneDelegate.self
         return configuration
@@ -14,85 +14,80 @@ final class App: UIResponder, UIApplicationDelegate {
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
-               options connectionOptions: UIScene.ConnectionOptions) {
+    func scene(
+        _ scene: UIScene, willConnectTo session: UISceneSession,
+        options connectionOptions: UIScene.ConnectionOptions
+    ) {
         guard let windowScene = scene as? UIWindowScene else { return }
+        #if targetEnvironment(simulator)
+            let testing = ProcessInfo.processInfo.environment["ALLLINK_SMOKE"] == "1"
+        #else
+            let testing = false
+        #endif
+        let home = Home(testing: testing)
         let window = UIWindow(windowScene: windowScene)
-        window.rootViewController = HomeController()
+        window.rootViewController = UIHostingController(rootView: Dashboard().environmentObject(home))
         self.window = window
         window.makeKeyAndVisible()
-    }
-}
-
-final class HomeController: UIViewController, WKNavigationDelegate {
-    private let startURL = Bundle.main.url(forResource: "AllLink", withExtension: "html")!
-    private lazy var browser: WKWebView = {
-        let config = WKWebViewConfiguration()
-        let scan = ScanBridge()
-        scan.owner = self
-        config.userContentController.add(scan, name: "allLinkScan")
         #if targetEnvironment(simulator)
-        if isSmokeTest { config.websiteDataStore = .nonPersistent() }
+            if testing { Task { await self.smoke(home) } }
         #endif
-        return WKWebView(frame: .zero, configuration: config)
-    }()
+    }
 
     #if targetEnvironment(simulator)
-    private let isSmokeTest = ProcessInfo.processInfo.environment["ALLLINK_SMOKE"] == "1"
-    #endif
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        ScanBridge.displaySelection(in: webView, open: false)
-        #if targetEnvironment(simulator)
-        guard isSmokeTest, let url = Bundle.main.url(forResource: "native-scene", withExtension: "js"),
-              let script = try? String(contentsOf: url, encoding: .utf8) else { return }
-        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let result = directory.appendingPathComponent("alllink-smoke.txt")
-        func report(_ message: String) {
-            try? (message + "\n").write(to: result, atomically: true, encoding: .utf8)
+        private func smoke(_ home: Home) async {
+            let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let result = directory.appendingPathComponent("alllink-smoke.txt")
+            do {
+                try await Task.sleep(nanoseconds: 800_000_000)
+                guard home.data.devices.count == 10, let movie = home.data.scenes.first(where: { $0.id == "movie" })
+                else { throw HomeError("Missing scene") }
+                try await home.run(movie)
+                guard home.data.device("light.living_room_main")?.attributes.brightness == 15,
+                    home.data.device("cover.curtain")?.on == false, home.data.device("switch.tv")?.on == true,
+                    home.data.events.count == 1
+                else { throw HomeError("Incorrect movie scene") }
+                home.page = .settings
+                home.sheet = .scan
+                try await Task.sleep(nanoseconds: 1_600_000_000)
+                func library(_ vc: UIViewController?) -> Bool {
+                    guard let vc else { return false }
+                    if vc is ScanLibrary && vc.viewIfLoaded?.window != nil { return true }
+                    return vc.children.contains(where: { library($0) }) || library(vc.presentedViewController)
+                }
+                guard library(window?.rootViewController) else { throw HomeError("Scan library did not open") }
+                home.sheet = nil
+                home.page = .home
+                home.note = ""
+                try await Task.sleep(nanoseconds: 900_000_000)
+                try "PASS\n".write(to: result, atomically: true, encoding: .utf8)
+            } catch { try? error.localizedDescription.write(to: result, atomically: true, encoding: .utf8) }
         }
-        webView.evaluateJavaScript(script) { value, error in
-            guard value as? String == "PASS" else {
-                report(error?.localizedDescription ?? (value as? String) ?? "Missing scene result")
+    #endif
+}
+
+struct ScanSheet: UIViewControllerRepresentable {
+    let home: Home
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let library = ScanLibrary(style: .insetGrouped)
+        library.done = { [weak home] in home?.sheet = nil }
+        library.selection = { [weak home] id in
+            guard let home else { return }
+            guard let id else {
+                home.useExample()
                 return
             }
-            // Exercise the real Settings → WKWebView → native library path.
-            // The simulator must never request a camera.
-            let open = """
-            document.querySelector('[data-do="go:settings"]').click();
-            setTimeout(() => document.querySelector('[data-do="roomScan"]')?.click(), 150);
-            """
-            webView.evaluateJavaScript(open) { _, error in
-                if let error { report(error.localizedDescription); return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    let nav = self.presentedViewController as? UINavigationController
-                    guard let library = nav?.topViewController as? ScanLibrary,
-                          library.view.window != nil else { report("Scan library did not open"); return }
-                    self.dismiss(animated: false) {
-                        webView.evaluateJavaScript("document.querySelector('[data-do=\"go:home\"]').click()") { _, _ in
-                            report("PASS")
-                        }
-                    }
-                }
-            }
+            do {
+                guard UUID(uuidString: id) != nil else { throw HomeError("无效的扫描项目") }
+                let url = try ScanPackage.library().appendingPathComponent(id).appendingPathComponent("scan.json")
+                let plan = try Plan.load(url)
+                home.defaults.set(id, forKey: "home-project")
+                home.defaults.removeObject(forKey: "native-plan")
+                home.showPlan(plan)
+                home.sheet = nil
+            } catch { home.tell(error.localizedDescription) }
         }
-        #endif
+        return UINavigationController(rootViewController: library)
     }
-
-    override func loadView() {
-        view = browser
-        browser.navigationDelegate = self
-        browser.scrollView.contentInsetAdjustmentBehavior = .never
-        browser.scrollView.bounces = false
-        browser.loadFileURL(startURL, allowingReadAccessTo: startURL)
-    }
-
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        decisionHandler(navigationAction.request.url == startURL ? .allow : .cancel)
-    }
-
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        webView.loadFileURL(startURL, allowingReadAccessTo: startURL)
-    }
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
 }

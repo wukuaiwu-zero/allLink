@@ -5,20 +5,70 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/native-preview.yml"
-      - "clients/harmonyos/**"
-      - "scripts/harmonyos.sh"
-      - "clients/ios/**"
-      - "clients/windows/**"
+      - "clients/**"
       - "static/**"
-      - "scripts/ios*.sh"
-      - "scripts/package.py"
+      - "scripts/**"
+      - "tests/*.swift"
       - "tests/native-scene.js"
-      - "tests/scan-package.swift"
 
 permissions:
   contents: read
 
 jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify Apple scenes, floor geometry and two-room ZIP import
+        run: |
+          swiftc clients/ios/ScanPackage.swift tests/scan-package.swift -o "$RUNNER_TEMP/fixture"
+          "$RUNNER_TEMP/fixture" "$RUNNER_TEMP/iphone.zip"
+          swiftc clients/apple/{Household,Plan}.swift tests/apple-model.swift -o "$RUNNER_TEMP/model"
+          "$RUNNER_TEMP/model" "$RUNNER_TEMP/iphone.zip"
+      - name: Build and verify universal native app
+        run: |
+          scripts/macos.sh
+          ditto -c -k --keepParent build/macos/AllLink.app AllLink-macOS.zip
+          shasum -a 256 AllLink-macOS.zip
+      - name: Exercise SwiftUI dashboard and capture screenshots
+        run: scripts/macos.sh --smoke
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AllLink-macOS-universal
+          path: |
+            AllLink-macOS.zip
+            build/mac-test/*.png
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test, lint and build Kotlin native preview with runner signing key
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+          cd clients/android
+          ./gradlew --no-daemon --max-workers=3 :app:testDebugUnitTest :app:lintDebug :app:assemblePreview
+      - name: Check native assets, version and APK signature
+        run: |
+          python3 scripts/verify_android.py
+          cp clients/android/app/build/outputs/apk/preview/app-preview.apk AllLink-Android-preview.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs AllLink-Android-preview.apk
+          sha256sum AllLink-Android-preview.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AllLink-Android-preview
+          path: AllLink-Android-preview.apk
+          if-no-files-found: error
+
   ios:
     runs-on: ${{ vars.IOS_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 25

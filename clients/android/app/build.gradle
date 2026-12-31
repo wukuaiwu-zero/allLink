@@ -34,8 +34,8 @@ android {
         applicationId 'com.alllink.home'
         minSdk 26
         targetSdk 34
-        versionCode 11
-        versionName "0.1.10"
+        versionCode 12
+        versionName "0.1.11"
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -44,7 +44,7 @@ android {
 }
 
 tasks.register('copyHomePhoto', Sync) {
-    from('../../../static/assets/home.webp')
+    from('../../../static/assets/home.webp', '../../shared/demo.json')
     into(layout.buildDirectory.dir("generated/home"))
 }
 preBuild.dependsOn 'copyHomePhoto'

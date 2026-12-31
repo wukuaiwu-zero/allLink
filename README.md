@@ -1,27 +1,37 @@
-# AllLink 0.1.10 · 家庭中枢预览版
+# AllLink 0.1.11 · 家庭中枢预览版
 
-仓库包含五个平台的客户端、家庭中枢和网页管理端。Android 使用 Kotlin 原生界面。iOS、macOS、Windows 和 HarmonyOS 目前仍加载内置网页。首次打开就是可操作的体验家庭，离线演示无需安装 Python、配置大模型或提供厂商账号。
+仓库包含五个平台的客户端、家庭中枢和网页管理端。Android 使用 Kotlin 原生界面，macOS 和 iOS 使用 Swift 原生界面。Windows 和 HarmonyOS 目前仍加载内置网页。首次打开就是可操作的体验家庭，离线演示无需安装 Python、配置大模型或提供厂商账号。
 
 ## 版本维护
 
 每轮改动按补丁版本递增一次。打包前执行 `python3 scripts/version.py --bump`，同步各端版本、构建号和离线缓存，再运行 `python3 scripts/package.py`。用 `python3 scripts/version.py` 检查一致性。完成测试后提交并推送当前分支，构建产物留在仓库外。
 
+## Mac 和 iPhone 原生版
+
+macOS 13 和 iOS 16 起使用 SwiftUI、Canvas 和 RealityKit。两端共用 `clients/apple` 下的 Swift 代码、`clients/shared/demo.json` 和客厅图。Mac 使用侧边栏，支持 ⌘1 至 ⌘5 切换页面、⌘R 刷新和 ⌘K 连接中枢。iPhone 使用底部标签栏和系统扫描视图。外观可跟随系统或指定深浅色。
+
+从旧版升级后，原网页的配对信息、体验家庭修改和本地历史不会自动迁移。请重新连接中枢，勾选记住配对后，地址与密钥保存在本机钥匙串。设备、场景和事件仍由中枢保存。原 iOS 扫描项目、参考照片及首页项目选择沿用本机存储。
+
+- 手机完成扫描后导出 ZIP，在 Mac 首页选择「导入扫描包」。支持 Android、iOS 的 AllLinkScan v1 ZIP 和独立的 scan.json。只读取最多 8 MB 的清单，几何信息存在本机，不解压照片。iPhone 也能在设置中导入独立 JSON。导入会替换当前户型视图，设置中「恢复示例」清除本地导入副本，不删除源文件。
+- 点击房间或房间名聚焦，点「全屋」复位。平面图可以拖动平移，3D 可以拖动旋转、俯仰，两者都支持双指缩放和加减按钮。没有 Metal 时使用平面图。旧扫描缺少地面轮廓时，按墙端点估算轮廓，复杂凹角和尺寸需现场复核。
+- 体验家庭离线运行，可控制设备、编辑场景、调整房间、确认管家指令和查看记录。真实配对后支持只读状态、定时场景和电脑音箱发现。扫描数据不随中枢请求发送。
+
 ## 安卓原生版
 
-Android 0.1.10 使用 Kotlin、Jetpack Compose、原生 Canvas 和 Filament。应用直接调用家庭中枢的 HTTP 接口，断开连接后可以在本机使用体验家庭。相机测绘继续使用 Camera2 和方向传感器，扫描项目及照片仍在应用的私有目录中。
+Android 从 0.1.10 起使用 Kotlin、Jetpack Compose、原生 Canvas 和 Filament。应用直接调用家庭中枢的 HTTP 接口，断开连接后可以在本机使用体验家庭。相机测绘继续使用 Camera2 和方向传感器，扫描项目及照片仍在应用的私有目录中。
 
 - 从旧版本覆盖更新时请保留应用数据，使用相同签名。原生版会读取已保存的扫描项目和已选择的首页户型。原网页的配对密钥、体验家庭编辑、历史及外观设置不会自动迁移。若曾连接中枢，请重新配对。中枢上的设备和场景仍由中枢保存。
 - 手机预览包在 `clients/android` 下运行 `./gradlew :app:assemblePreview :app:testDebugUnitTest :app:lintDebug`。回仓库根目录运行 `python3 scripts/verify_android.py`，检查版本、资源、渲染库及编译代码是否含有网页或 WebView 引用。预览版使用本机调试签名和 R8 精简，适合本机覆盖更新，不用于应用商店。
-- 安卓工程从仓库读取客厅图，原生项目中的 `demo.json` 与 `icons.json` 分别是演示数据和矢量路径。更新公用素材时可运行 `python3 scripts/android_assets.py` 同步它们。安卓正常构建无需生成 HTML。原生三维材质源在 `clients/android/materials/plan.mat`，使用 Filament 1.56.0 的材质编译工具生成 `plan.filamat`。
+- 安卓工程从仓库读取客厅图，共享的 `clients/shared/demo.json` 与 Android 专用的 `icons.json` 分别是演示数据和矢量路径。更新公用素材时可运行 `python3 scripts/android_assets.py` 同步它们。安卓正常构建无需生成 HTML。原生三维材质源在 `clients/android/materials/plan.mat`，使用 Filament 1.56.0 的材质编译工具生成 `plan.filamat`。
 - 原生版支持平面图、立体剖视、单间查看、缩放旋转和按房间筛选设备。模型以低墙和近似家具展示，模型物件暂未和实际设备逐一绑定。请用真实房间复测尺寸。
 
 ## 首页户型
 
 首页可切换「实景」「2D 平面」「3D 户型」。实景沿用内置客厅图。没有选择本机项目时，平面图和立体图会明确显示「示例户型」。安卓点首页「扫描」进入本机项目，保存房间后点「首页看 3D」。iOS 点项目后选择同名操作。可以继续使用原来的 ZIP 导出。
 
-- 三维视图单指旋转和俯仰，两指缩放、平移。平面图支持单指平移和两指缩放。可用加减、复位和展开按钮。点房间、名称或下方房间按钮单独查看，点「全屋」返回。安卓使用原生 OpenGL ES 渲染。网页端没有 WebGL 时自动转为平面图。
-- 单间显示估算面积、层高，按同名房间筛选已有设备。设备操作仍在原设备面板完成。户型数据保留项目、房间和物件 ID，尚未把具体家电绑定到模型。为看清室内，3D 采用低墙剖视，墙厚和家具外形仅为示意。
-- 手机只记录选中项目编号和视图偏好，重开时读取本机户型。页面不接收扫描照片，也不会把户型发送至中枢。删除当前项目会清除选择。浏览器的「导入」可选解压后的 scan.json 或单间 roomplan.json（8 MB 以内），会替换本浏览器上次导入的几何数据。选「移除户型」清除，不影响源文件。
+- Android 和网页端的三维视图单指旋转和俯仰，两指缩放、平移。平面图支持单指平移和两指缩放。可用加减、复位和展开按钮。点房间、名称或下方房间按钮单独查看，点「全屋」返回。安卓使用原生 OpenGL ES 渲染。网页端没有 WebGL 时自动转为平面图。
+- Android 和网页端单间显示估算面积、层高，按同名房间筛选已有设备。设备操作仍在原设备面板完成。户型数据保留项目、房间和物件 ID，尚未把具体家电绑定到模型。为看清室内，3D 采用低墙剖视，墙厚和家具外形仅为示意。
+- 从手机扫描项目列表选择户型时只记录选中项目编号和视图偏好，重开时读取本机户型。页面不接收扫描照片，也不会把户型发送至中枢。删除当前项目会清除选择。浏览器的「导入」可选解压后的 scan.json 或单间 roomplan.json（8 MB 以内），会替换本浏览器上次导入的几何数据。选「移除户型」清除，不影响源文件。
 - 网页端的几何解析、墙体开口、家具网格由 Smart Home 3D Studio 提供。可在已安装依赖的同级 smart-home-3d-studio 目录就绪后，在 AllLink 运行 `node scripts/sync-studio.cjs` 更新 `static/assets/studio.js`，其中包含 earcut 的 ISC 许可。正常打包和离线运行直接用仓库内副本。打包后执行 `node tests/space.cjs` 和 `TEST_BROWSER=webkit node tests/space.cjs` 测试首页。
 
 ## 扫描我的家
@@ -40,7 +50,7 @@ Android 0.1.10 使用 Kotlin、Jetpack Compose、原生 Canvas 和 Filament。�
 
 ### iOS 激光雷达扫描
 
-在 iOS 客户端打开「设置 → 家庭空间 → 扫描与导出」。使用带激光雷达的 iPhone 或 iPad，允许相机访问，输入房间名，缓慢扫过墙角、门窗和家具。点「拍照」记录需要参考的门板、柜体等细节，点「完成本间」保存。iOS 17 及以上可在同一次跟踪中移步相邻房间，点「扫下一间」。iOS 16 支持单间。切后台或退出会结束本次跟踪，未完成的房间及其照片不会保存。
+在 iOS 客户端点首页「扫描」或打开「设置 → 户型与扫描 → 扫描我的家」。使用带激光雷达的 iPhone 或 iPad，允许相机访问，输入房间名，缓慢扫过墙角、门窗和家具。点「拍照」记录需要参考的门板、柜体等细节，点「完成本间」保存。iOS 17 及以上可在同一次跟踪中移步相邻房间，点「扫下一间」。iOS 16 支持单间。切后台或退出会结束本次跟踪，未完成的房间及其照片不会保存。
 
 点「完成项目」，再点本机项目，选择「导出 ZIP」并存储到文件或隔空投送。ZIP 可导入 Smart Home 3D Studio 的户型面板。也可以解压，查看平面图 `floorplan.svg`、`scan.json` 和各房间的 `roomplan.json`、`model.usdz`（生成成功时）、`photo-*.jpg`。平面图的蓝线为窗，橙线为门或开口，照片编号按房间和拍摄顺序排列。模型和照片只保存在本机，不发往家庭中枢或模型服务。导出包含住宅布局及影像，请检查接收方。左滑删除本机项目不影响已导出的副本。
 
@@ -131,25 +141,25 @@ python agents/pc_agent.py --hub ws://192.168.1.10:8000 --id windows-pc --name "�
 
 ## 五端工程
 
-网页界面在 `static/`，中枢在 `core/`，设备代理在 `agents/`。每次修改前端后，在仓库根目录运行 `python3 scripts/package.py`，生成独立 HTML，刷新 iOS 与 HarmonyOS 工程的内置资源。源代码发布压缩包已经附带生成结果。
+网页界面在 `static/`，中枢在 `core/`，设备代理在 `agents/`。每次修改前端后，在仓库根目录运行 `python3 scripts/package.py`，生成独立 HTML，刷新 HarmonyOS 工程的内置资源。Android、iOS、macOS 构建无需这一步。
 
 | 平台 | 工程和构建方式 |
 | --- | --- |
-| macOS 13+ | `clients/macos` 使用 AppKit 和 WKWebView。在 Mac 执行 `scripts/macos.sh` 生成 `build/macos/AllLink.app`，同时支持 Intel 与 Apple Silicon。使用本地临时签名，未经公证。 |
+| macOS 13+ | `clients/macos` 使用 SwiftUI、AppKit 和 RealityKit。在 Mac 执行 `scripts/macos.sh` 生成 `build/macos/AllLink.app`，同时支持 Intel 与 Apple Silicon。使用本地临时签名，未经公证。 |
 | Android 8+ | `clients/android` 使用 Kotlin、Compose 和 Filament，需 JDK 17、Android SDK 34。执行 `./gradlew :app:assemblePreview`，产物在 `app/build/outputs/apk/preview/app-preview.apk`。 |
 | Windows x64 | `clients/windows` 使用 WinForms 和 WebView2。安装 .NET 10 SDK 后执行 `dotnet publish clients/windows -c Release -o build/windows`。EXE 包含 .NET 运行库，系统需要 Edge WebView2 Runtime。 |
-| iOS 16+ | `clients/ios` 使用 UIKit 和 WKWebView。在安装 Xcode 和 iOS SDK 的 Mac 上打开 `AllLink.xcodeproj`，选择 AllLink 和模拟器运行。也可从仓库根目录执行 `scripts/ios.sh`。真机需配置开发团队、可用的 Bundle ID 和签名。 |
+| iOS 16+ | `clients/ios` 使用 SwiftUI、UIKit、RealityKit 和 RoomPlan。在安装 Xcode 和 iOS SDK 的 Mac 上打开 `AllLink.xcodeproj`，选择 AllLink 和模拟器运行。也可从仓库根目录执行 `scripts/ios.sh`。真机需配置开发团队、可用的 Bundle ID 和签名。 |
 | HarmonyOS | `clients/harmonyos` 使用 ArkTS Stage 和 ArkWeb，目标 API 15，最低 API 12。用 DevEco Studio 打开该目录，安装匹配的 SDK，同步项目，选择签名配置后构建和调试。在已配置 DevEco 的 Mac 上设置 `DEVECO_SDK_HOME` 和 `HVIGORW` 后也可运行 `scripts/harmonyos.sh`。 |
 
 ## 原生构建验证
 
-推送客户端改动到 main 或在 GitHub Actions 手动运行 Native preview，可独立查看三项结果。iOS 会分别构建未签名 iPhone 应用和模拟器应用，随后在临时模拟器验证观影并保存截图。Windows 在 WinForms 内运行 WebView2 场景测试。HarmonyOS 在临时 Linux 环境使用 [命令行工具镜像](https://github.com/ErBWs/ohos-sdk/releases/tag/5.0.13.200) 的固定版本，逐个核对压缩分卷的 SHA-256 后构建手机和平板 HAP。此任务不读取本地开发者证书，不上传商店。
+推送客户端改动到 main 或在 GitHub Actions 手动运行 Native preview，可独立查看五项结果。macOS 构建通用应用并验证扫描包导入和界面。Android 运行单元测试、Lint 和预览包检查。iOS 会分别构建未签名 iPhone 应用和模拟器应用，随后在临时模拟器验证观影并保存截图。Windows 在 WinForms 内运行 WebView2 场景测试。HarmonyOS 在临时 Linux 环境使用 [命令行工具镜像](https://github.com/ErBWs/ohos-sdk/releases/tag/5.0.13.200) 的固定版本，逐个核对压缩分卷的 SHA-256 后构建手机和平板 HAP。此任务不读取本地开发者证书，不上传商店。
 
-可从成功的工作流中下载各自的构建产物。iPhone 设备版和 HarmonyOS 版都需要开发者签名后才能安装到对应的零售设备上。iOS 本地执行 `scripts/ios.sh device` 可以单独验证设备架构的编译。
+可从成功的工作流中下载各自的构建产物。Android 云端预览包由临时运行器的调试密钥签名，适合新模拟器。要保留手机现有数据并覆盖升级，请使用原签名的本机构建包。iPhone 设备版和 HarmonyOS 版都需要开发者签名后才能安装到对应的零售设备上。iOS 本地执行 `scripts/ios.sh device` 可以单独验证设备架构的编译。
 
 ### 两个鸿蒙构建目标
 
-- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.10。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
+- DevEco 工程的目标是 HarmonyOS 手机与平板，应用版本取自 `AppScope/app.json5`，为 0.1.11。Hvigor 5.15 对模块包主版本要求从 1 开始，因此内部 entry 模块的包版本是 1.0.0。
 - `scripts/openharmony.sh` 在临时目录用同一套 ArkTS 和页面，针对 OpenHarmony 的 default 和 tablet 设备配置执行 Hvigor Release 构建。这个额外的未签名 HAP 仅用于 OpenHarmony 开发验证。它不能作为零售版 HarmonyOS 手机的安装包。
 - OpenHarmony 构建测试使用 macOS ARM64 版 5.0.3.135 公共 SDK、Node 22、JDK 17 和 Hvigor 5.15.5。环境变量 `OHOS_BASE_SDK_HOME` 指向包含 `15/ets`、`15/js`、`15/native`、`15/toolchains`、`15/previewer` 的完整 SDK 根目录，`HVIGOR_MODULES` 指向已安装 `@ohos/hvigor` 与 `@ohos/hvigor-ohos-plugin` 的 node_modules 目录。构建结果在 `build/oh/AllLink-unsigned.hap`，脚本会检查内置页面和字节码入口。
 
@@ -157,9 +167,9 @@ python agents/pc_agent.py --hub ws://192.168.1.10:8000 --id windows-pc --name "�
 
 - 安装 `pytest` 后运行 `python -m pytest -q tests`。测试使用临时目录与模拟上游，不会调用家庭设备。
 - 运行 `npm install --no-save playwright` 和 `npx playwright install chromium webkit`，再分别运行 `node tests/ui.cjs` 和 `TEST_BROWSER=webkit node tests/ui.cjs`。额外设置 `TEST_HUB` 和 `TEST_TOKEN` 可以验证已启动的本地测试中枢。仅使用独立的回环地址模拟实例，测试会改动其数据。
-- `scripts/macos.sh --smoke` 在临时 WKWebView 会话执行观影测试。可用同样的环境变量检查模拟中枢配对。
+- `scripts/macos.sh --smoke` 用隔离的体验家庭测试 SwiftUI、设备操作、场景与房间，输出首页、平面截图。设置 `CHECK_METAL=1` 可额外验证 RealityKit 户型点选并保存 3D 渲染。仅对本机测试中枢设置 `TEST_HUB=http://127.0.0.1:端口` 和 `TEST_TOKEN`，会在 mock 模式执行观影和调灯。
 - `scripts/ios-smoke.sh` 依赖 Xcode 和已安装的 iOS 16 或更高版本模拟器运行时。它会新建一台临时 iPhone 模拟器，安装应用，执行独立会话测试，成功时保存 `build/ios/smoke.png`，最后删除临时模拟器。没有安装到用户真机的步骤。
 - Windows x64 上用 PowerShell 运行 `(Start-Process .\AllLink.exe -ArgumentList '--smoke-test' -Wait -PassThru).ExitCode`，文件名按发布包调整。该测试使用独立的临时 WebView2 目录，不读取用户的配对密钥。返回 0 表示通过，1 表示未能加载或超时，2 表示场景状态错误，3 表示脚本运行失败，4 表示无法启动 WebView2。
-- `tests/native-scene.js` 由 Windows、iOS 模拟器和 macOS 测试复用。它会验证 10 个设备、观影后的灯光亮度和窗帘位置、电视开关、客厅光影与本地事件记录。浏览器验证只覆盖共享页面和 JS 逻辑，各平台仍须单独验收。
-- 生成各端产物后运行 `python3 scripts/verify.py`，核对内置页面、APK、HAP、Windows 单文件运行库、iOS 工程资源及 macOS 包。结构检查无法替代真机运行。
+- `tests/native-scene.js` 用于 Windows 网页视图测试。它会验证 10 个设备、观影后的灯光亮度和窗帘位置、电视开关、客厅光影与本地事件记录。浏览器验证只覆盖共享页面和 JS 逻辑，各平台仍须单独验收。
+- 生成各端产物后运行 `python3 scripts/verify.py`，核对内置页面、APK、HAP、Windows 单文件运行库、iOS 工程资源及 macOS 包。Apple 构建还会运行 `scripts/verify_apple.py` 检查包内资源、版本和动态链接。结构检查无法替代真机运行。
 - 图标的 Lucide 许可见 `static/assets/icons.js`。

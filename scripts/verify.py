@@ -1,4 +1,4 @@
-"""Check native Android and the packaged interface of the remaining clients."""
+"""Check native clients and the remaining packaged web interfaces."""
 
 import io
 import json
@@ -10,6 +10,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from verify_android import verify_android
+from verify_apple import verify_apple
 from version import release
 
 root = Path(__file__).resolve().parents[1]
@@ -95,19 +96,15 @@ def ios():
         ".//BuildableReference"
     )
     check("iOS target", target.get("BlueprintIdentifier") + " = {" in pbx)
+    sources = [p.name for p in (clients / "apple").glob("*.swift")]
     check(
         "iOS project resources",
         all(
-            t in pbx
-            for t in (
-                "AllLink.html",
-                "App.swift",
-                "Assets.xcassets",
-                "../../tests/native-scene.js",
-            )
+            name in pbx
+            for name in [*sources, "App.swift", "Assets.xcassets", "shared/demo.json", "assets/home.webp"]
         )
-        and (base / "../../tests/native-scene.js").is_file()
-        and (base / "AllLink.html").read_bytes() == html,
+        and ".html" not in pbx
+        and ".js;" not in pbx,
     )
 
 
@@ -117,11 +114,7 @@ def main():
     check(
         "Shared client", b"function sceneEditor" in html and b"<script src=" not in html
     )
-    check(
-        "macOS resources",
-        (build / "macos/AllLink.app/Contents/Resources/AllLink.html").read_bytes()
-        == html,
-    )
+    verify_apple(build / "macos/AllLink.app")
     verify_android()
     with ZipFile(build / "oh/AllLink-unsigned.hap") as hap:
         manifest = json.loads(hap.read("module.json"))
