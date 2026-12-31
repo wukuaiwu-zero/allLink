@@ -11,6 +11,8 @@ struct Edge {
 }
 
 struct Part: Codable {
+    var id: String?
+    var y: Float?
     let kind: String
     let x, z, w, d, h, yaw: Float
     var point: Point { [x, z] }
@@ -106,6 +108,7 @@ struct Area: Codable, Identifiable {
 struct Plan: Codable {
     let rooms: [Area]
     var sample: Bool = false
+    var source: Scan?
     var center: Point { (minimum + maximum) / 2 }
     var minimum: Point { rooms.flatMap(\.points).reduce(Point(repeating: .greatestFiniteMagnitude), simd_min) }
     var maximum: Point { rooms.flatMap(\.points).reduce(Point(repeating: -.greatestFiniteMagnitude), simd_max) }
@@ -117,11 +120,12 @@ struct Plan: Codable {
         return Plan(rooms: [room], sample: sample)
     }
 
-    private struct Scan: Decodable {
+    struct Scan: Codable {
+        let id: String?
         let format, unit: String
         let version: Int
         let rooms: [Room]
-        struct Room: Decodable {
+        struct Room: Codable {
             let id, name: String
             let walls, openings, objects: [Part]
             let floors: [[[Float]]]
@@ -160,6 +164,9 @@ struct Plan: Codable {
         guard let scan = try? JSONDecoder().decode(Scan.self, from: bytes),
             scan.format == "AllLinkScan", scan.version == 1, scan.unit == "m"
         else { throw invalid }
+        return try from(scan)
+    }
+    static func from(_ scan: Scan) throws -> Self {
         let rooms = try scan.rooms.map { room -> Area in
             let corners = room.floors.max(by: { $0.count < $1.count }) ?? []
             var points = try corners.map { pair -> Point in
@@ -181,7 +188,7 @@ struct Plan: Codable {
             return Area(
                 id: room.id, name: room.name, points: points, openings: room.openings, objects: room.objects)
         }
-        return try Plan(rooms: rooms).checked()
+        return try Plan(rooms: rooms, source: scan).checked()
     }
     private static func readJSON(_ url: URL) throws -> Data {
         let handle = try FileHandle(forReadingFrom: url)

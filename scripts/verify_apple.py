@@ -24,7 +24,7 @@ def verify_apple(app):
         or info["CFBundleVersion"] != str(number)
     ):
         raise ValueError("Incorrect bundle ID or version")
-    for source in ["clients/shared/demo.json", "static/assets/home.webp"]:
+    for source in ["clients/shared/demo.json", "clients/shared/meshes.json", "static/assets/home.webp"]:
         if (resources / Path(source).name).read_bytes() != (ROOT / source).read_bytes():
             raise ValueError("Missing or stale asset " + source)
     for file in resources.rglob("*"):
@@ -39,7 +39,9 @@ def verify_apple(app):
     if "RealityKit.framework" not in links or "SwiftUI.framework" not in links:
         raise ValueError("Missing native frameworks")
     if mac:
-        subprocess.run(["lipo", str(binary), "-verify_arch", "arm64", "x86_64"], check=True)
+        architectures = subprocess.check_output(["lipo", "-archs", str(binary)], text=True).split()
+        if not {"arm64", "x86_64"}.issubset(architectures):
+            raise ValueError(f"Missing macOS architecture in {architectures}")
     print(f"PASS {app.name} {version} ({number}) · SwiftUI, RealityKit, native assets")
 
 

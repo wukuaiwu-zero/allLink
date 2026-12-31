@@ -99,9 +99,16 @@ private fun PairDialog(s: HomeState) {
     var address by remember { mutableStateOf(s.hub?.base.orEmpty()) }
     var token by remember { mutableStateOf("") }
     var rememberMe by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val hubs = remember { mutableStateListOf<String>() }
+    LaunchedEffect(Unit) {
+        runCatching { discoverHubs(context).collect { if (it !in hubs) hubs.add(it) } }
+    }
+    Small("自动查找局域网中枢，也可粘贴一次性邀请链接。")
+    for (base in hubs) TextButton({ address = base; token = "" }) { Text(base) }
     OutlinedTextField(
         address,
-        { address = it },
+        { address = it; token = "" },
         label = { Text("中枢根地址") },
         placeholder = { Text("http://192.168.1.10:8000") },
         modifier = Modifier.fillMaxWidth(),
@@ -187,6 +194,13 @@ private fun initial(d: Device, op: String): Command {
 private fun DevicePanel(s: HomeState, d: Device) {
     var room by remember(d.id) { mutableStateOf(d.room) }
     Small(d.label + "  ·  " + d.id)
+    d.raw.optJSONObject("product")?.let { p ->
+        com.alllink.home.space.DevicePreview(p)
+        Text(p.getString("brand") + " · " + p.getString("model"))
+        Small(p.getString("spec"))
+        val mm = p.getJSONArray("mm")
+        Small("宽 × 深 × 高  " + (0..2).joinToString(" × ") { mm.getString(it) } + " mm · 模拟")
+    }
     if (d.a.has("current_temperature")) Small("当前室温 " + d.a.optString("current_temperature") + "°C")
     if (d.raw.has("last_updated")) Small("状态更新 " + d.raw.optString("last_updated"))
     if (s.home?.readOnly == true)
@@ -211,6 +225,7 @@ private fun DevicePanel(s: HomeState, d: Device) {
                 HorizontalDivider(color = soft)
             }
     }
+    if (!s.owner) return
     OutlinedTextField(
         room,
         { room = it.take(24) },

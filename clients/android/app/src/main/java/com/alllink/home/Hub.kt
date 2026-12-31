@@ -24,6 +24,21 @@ internal class Hub(address: String, private val token: String) {
         require(token.length >= 16 && token.all { it.code in 33..126 }) { "密钥至少 16 位" }
     }
 
+    fun changes() = events(base, token)
+    fun credential() = token
+
+    companion object {
+        fun paired(address: String, key: String): Hub {
+            if (!address.contains("#pair=")) return Hub(address, key)
+            val origin = address.substringBefore("#pair=")
+            val code = address.substringAfter("#pair=")
+            require(code.matches(Regex("[A-Za-z0-9_-]{32}"))) { "邀请格式不正确" }
+            val target = Hub(origin, code)
+            val reply = target.request("v1/redeem", JSONObject().put("code", code))
+            return Hub(origin, reply.getString("token"))
+        }
+    }
+
     fun getState() = Household(request("v1/state"))
 
     fun request(
@@ -38,7 +53,7 @@ internal class Hub(address: String, private val token: String) {
             conn.useCaches = false
             conn.instanceFollowRedirects = false
             conn.requestMethod = method
-            conn.setRequestProperty("Authorization", "Bearer " + token)
+            if (path != "v1/redeem") conn.setRequestProperty("Authorization", "Bearer " + token)
             if (body != null) {
                 val bytes = body.toString().toByteArray()
                 conn.doOutput = true

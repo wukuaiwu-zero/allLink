@@ -44,7 +44,7 @@ async function testOfflineShell(page) {
   }
   await assert.rejects(fetch(address));
   await page.reload();
-  assert.equal(await page.locator('.card').count(), 10);
+  assert.equal(await page.locator('.card').count(), 24);
   assert.equal(await page.evaluate(fs.readFileSync('tests/native-scene.js', 'utf8')), 'PASS');
   const urls = await page.evaluate(async () => {
     const cache = await caches.open((await caches.keys()).find(k => k.startsWith('alllink-shell-')));
@@ -103,7 +103,7 @@ async function test() {
     await picture.evaluate(img => img.decode());
     assert.ok((await picture.getAttribute('src')).startsWith('data:image/webp;base64,'));
     const stats = () => page.locator('.stat strong').allTextContents();
-    assert.deepEqual(await stats(), ['24°C', '48%', '10台']);
+    assert.deepEqual(await stats(), ['24°C', '48%', '24台']);
     await page.evaluate(() => {
       const demo = JSON.parse(JSON.stringify(sampleHome));
       demo.devices.find(d => d.entity_id === 'sensor.humidity').state = 'unavailable';
@@ -111,7 +111,7 @@ async function test() {
       localStorage.setItem('alllink.demo', JSON.stringify(demo));
     });
     await page.reload();
-    assert.deepEqual(await stats(), ['9台']);
+    assert.deepEqual(await stats(), ['23台']);
     await page.evaluate(() => localStorage.removeItem('alllink.demo'));
     await page.reload();
     console.log('PASS packaged photo, sensor readings and missing data');
@@ -184,7 +184,7 @@ async function test() {
       );
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    assert.equal(await page.locator('.card').count(), 10);
+    assert.equal(await page.locator('.card').count(), 24);
     const tv = page.locator('.card').nth(3);
     const nav = page.locator('#rail');
     assert.ok((await tv.boundingBox()).y + (await tv.boundingBox()).height <= (await nav.boundingBox()).y);
@@ -193,7 +193,7 @@ async function test() {
     await check('cover.curtain', '0%');
     await check('switch.tv', '已开启');
     await click('filter:卧室');
-    assert.equal(await page.locator('.card').count(), 2);
+    assert.equal(await page.locator('.card').count(), 5);
     await click('filter:');
     await click('device:' + lamp);
     await page.locator('#sheet [data-op=set_brightness]').fill('64');

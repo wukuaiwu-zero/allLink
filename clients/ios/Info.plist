@@ -20,6 +20,7 @@
 <key>UISupportedInterfaceOrientations</key><array>
 <string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string>
 <string>UIInterfaceOrientationLandscapeRight</string><string>UIInterfaceOrientationPortraitUpsideDown</string></array>
+<key>NSBonjourServices</key><array><string>_alllink._tcp</string></array>
 <key>NSLocalNetworkUsageDescription</key><string>连接你指定的局域网家庭中枢，同步设备状态与场景。</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>

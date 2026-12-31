@@ -5,7 +5,9 @@ import Foundation
         let args = CommandLine.arguments.dropFirst()
         let sample = try Data(contentsOf: URL(fileURLWithPath: "clients/shared/demo.json"))
         var h = try JSONDecoder().decode(Household.self, from: sample).checked()
-        precondition(h.devices.count == 10)
+        precondition(h.devices.count == 24)
+        precondition(h.devices.compactMap(\.product).count == 24)
+        precondition(h.device("vacuum.s20")?.capabilities.isEmpty == true)
         let movie = h.scenes.first { $0.id == "movie" }!
         try h.perform(movie.actions)
         precondition(h.device("light.living_room_main")?.attributes.brightness == 15)
@@ -29,6 +31,12 @@ import Foundation
             let encoded = try JSONEncoder().encode(plan)
             let copy = try Plan.decode(encoded)
             precondition(copy.rooms.count == 2 && !String(decoding: encoded, as: UTF8.self).contains("photo-001"))
+            let shared = SharedLayout(survey: copy.source!, bindings: [])
+            let sharedData = try JSONEncoder().encode(shared)
+            precondition(!String(decoding: sharedData, as: UTF8.self).contains("photos"))
+            let received = try JSONDecoder().decode(SharedLayout.self, from: sharedData)
+            let imported = try Plan.from(received.survey)
+            precondition(imported.summary == copy.summary)
             print("PASS", file, copy.summary)
         }
         print("PASS scenes, validation, atomic actions, floor geometry, import")

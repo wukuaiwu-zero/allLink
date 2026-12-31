@@ -26,6 +26,10 @@ internal fun ScenesPage(s: HomeState) {
             Offline(s)
             return@Column
         }
+        if (!s.owner) {
+            Small("家庭场景仅供管理员使用")
+            return@Column
+        }
         Small(
             if (s.hub == null) "体验家庭可手动执行，连接中枢后支持每日定时。"
             else "每日定时按中枢时区执行 · " + h.raw.optString("timezone")
@@ -235,7 +239,17 @@ internal fun SettingsPage(s: HomeState) {
             AccessRow("扫描我的家", "扫描与导出", scan)
             Small("使用相机标记墙角、门窗和家具，保存后可在首页查看立体户型。")
         }
-        if (s.hub != null && s.available) {
+        if (home?.shared != null) {
+            Panel {
+                Small(if (s.preferLocal) "本机户型" else "共享户型 · 随家庭中枢更新")
+                Chip(if (s.preferLocal) "查看共享户型" else "查看本机户型") {
+                    s.preferLocal = !s.preferLocal
+                    s.focus = ""
+                }
+            }
+        }
+        if (s.hub != null && s.available && s.owner) {
+            if (!s.localPlan.sample) Chip("共享本机户型") { s.publish() }
             Section("音箱和电脑", "查找设备") { s.discover() }
             Panel {
                 Small("这些操作会控制真实设备，即使家电处于模拟模式。")

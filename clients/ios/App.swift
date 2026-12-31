@@ -40,7 +40,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             let result = directory.appendingPathComponent("alllink-smoke.txt")
             do {
                 try await Task.sleep(nanoseconds: 800_000_000)
-                guard home.data.devices.count == 10, let movie = home.data.scenes.first(where: { $0.id == "movie" })
+                guard home.data.devices.count == 24, let movie = home.data.scenes.first(where: { $0.id == "movie" })
                 else { throw HomeError("Missing scene") }
                 try await home.run(movie)
                 guard home.data.device("light.living_room_main")?.attributes.brightness == 15,

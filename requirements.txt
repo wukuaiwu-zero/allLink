@@ -8,3 +8,6 @@ openai>=1.54.0
 pyatv>=0.15.1
 edge-tts>=6.1.12
 python-multipart>=0.0.12
+qrcode>=8.0
+zeroconf>=0.132
+websockets>=15

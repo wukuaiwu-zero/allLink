@@ -42,7 +42,17 @@ internal class Room(
     }
 }
 
-internal class Plan(val id: String, val rooms: List<Room>, val sample: Boolean = false) {
+internal data class Placement(val id: String, val model: String, val point: XZ, val base: Double, val yaw: Double) {
+    // A cutaway view has low walls. Keep the physical mounting height in the survey.
+    val displayBase get() = when (model) {
+        "ac", "curtain", "radar", "camera", "panel", "meter", "contact", "lock" -> min(base, .76)
+        else -> base
+    }
+}
+
+internal class Plan(val id: String, val rooms: List<Room>, val sample: Boolean = false,
+    val survey: JSONObject? = null, val placements: List<Placement> = emptyList(),
+    val previewSpan: Double? = null) {
     val area = rooms.sumOf { it.area }
     val corners = rooms.flatMap { it.points }
     val center =
@@ -94,10 +104,10 @@ internal class Plan(val id: String, val rooms: List<Room>, val sample: Boolean =
         }
 
     fun focused(key: String) =
-        rooms.find { it.id == key }?.let { Plan(id, listOf(it), sample) } ?: this
+        rooms.find { it.id == key }?.let { Plan(id, listOf(it), sample, survey, placements.filter { b -> it.contains(b.point) }) } ?: this
 
     companion object {
-        fun from(doc: JSONObject): Plan {
+        fun from(doc: JSONObject, bindings: List<JSONObject> = emptyList()): Plan {
             require(
                 doc.getString("format") == "AllLinkScan" &&
                     doc.getInt("version") == 1 &&
@@ -140,7 +150,22 @@ internal class Plan(val id: String, val rooms: List<Room>, val sample: Boolean =
                         .also { require(it.area > .1 && it.triangles.isNotEmpty()) }
                 }
             require(rooms.isNotEmpty())
-            return Plan(doc.getString("id"), rooms)
+            // Only copy geometric fields into a shareable survey.
+            val survey = JSONObject(doc, arrayOf("id","format","version","unit"))
+            val clean = org.json.JSONArray()
+            for (r in doc.list("rooms")) {
+                val row = JSONObject(r,arrayOf("id","name","floors"))
+                for (kind in listOf("walls","openings","objects")) {
+                    val parts = r.list(kind).map { JSONObject(it,arrayOf("id","kind","x","y","z","w","h","d","yaw")) }
+                    row.put(kind,org.json.JSONArray(parts))
+                }
+                clean.put(row)
+            }
+            survey.put("rooms",clean)
+            val pins = bindings.take(256).map { b ->
+                Placement(b.getString("entity_id"), b.getString("model"), b.pos(), b.getDouble("base"), b.getDouble("yaw"))
+            }
+            return Plan(doc.getString("id"), rooms, false, survey, pins)
         }
 
         fun example(): Plan {
@@ -273,13 +298,14 @@ internal class Projection(
     private val r = points.maxOf { it.x }
     private val t = points.minOf { it.z } - 1.25 * cp
     private val b = points.maxOf { it.z }
-    val scale =
+    val scale = plan.previewSpan?.let { min(width,height) * .86 / it } ?:
         pose.zoom *
             min(
                 max(10f, width - density * 34) / max(.1, r - l),
                 max(10f, height - density * 28) / max(.1, b - t),
             )
-    val offset = XZ((width - (l + r) * scale) / 2, (height - (t + b) * scale) / 2) + pose.pan
+    val offset = if (plan.previewSpan != null) XZ(width * .5, height * .5)
+        else XZ((width - (l + r) * scale) / 2, (height - (t + b) * scale) / 2) + pose.pan
 
     fun project(p: XZ, y: Double = 0.0) = offset + (flat(p) - XZ(0.0, y * cp)) * scale
 

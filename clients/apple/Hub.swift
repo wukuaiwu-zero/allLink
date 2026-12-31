@@ -14,7 +14,8 @@ struct Hub {
         configuration: .ephemeral, delegate: BlockRedirects(), delegateQueue: nil)
     let address, token: String
     init(_ address: String, _ token: String) throws {
-        guard var c = URLComponents(string: address.clean), ["https", "http"].contains(c.scheme?.lowercased()),
+        guard var c = URLComponents(string: address.clean),
+            ["https", "http"].contains(c.scheme?.lowercased()),
             !(c.host ?? "").isEmpty, ["", "/"].contains(c.path), c.user == nil, c.password == nil,
             c.query == nil, c.fragment == nil, (1...65535).contains(c.port ?? 80), c.url != nil
         else {
@@ -31,7 +32,7 @@ struct Hub {
         guard let url = URL(string: address + "/api/" + path) else { throw HomeError("地址无效") }
         var r = URLRequest(url: url, timeoutInterval: path == "chat" || path.hasSuffix("/run") ? 60 : 15)
         r.httpMethod = method ?? (body == nil ? "GET" : "POST")
-        r.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        if path != "v1/redeem" { r.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let body {
             r.httpBody = try JSONSerialization.data(withJSONObject: body)
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -45,6 +46,53 @@ struct Hub {
         }
         return data
     }
+    static func paired(_ address: String, _ key: String) async throws -> Hub {
+        let parts = address.clean.components(separatedBy: "#pair=")
+        guard parts.count == 2 else { return try Hub(address, key.clean) }
+        guard parts[1].range(of: "^[a-zA-Z0-9_-]{32}$", options: .regularExpression) != nil else {
+            throw HomeError("邀请格式不正确")
+        }
+        let next = try Hub(parts[0], parts[1])
+        let reply = try await next.request("v1/redeem", ["code": parts[1]])
+        let result = try JSONDecoder().decode([String: String].self, from: reply)
+        return try Hub(parts[0], result["token"] ?? "")
+    }
+
+    func listen(_ changed: @MainActor () -> Void) async {
+        guard var url = URLComponents(string: address) else { return }
+        url.scheme = url.scheme?.lowercased() == "https" ? "wss" : "ws"
+        url.path = "/ws/v1/changes"
+        guard let target = url.url else { return }
+        var delay: UInt64 = 1
+        while !Task.isCancelled {
+            let ws = Self.session.webSocketTask(with: target)
+            ws.resume()
+            do {
+                try await withTaskCancellationHandler {
+                    let auth = try JSONEncoder().encode(["token": token])
+                    try await ws.send(.string(String(decoding: auth, as: UTF8.self)))
+                    while !Task.isCancelled {
+                        let msg = try await ws.receive()
+                        if case .string(let text) = msg,
+                            let json = try? JSONDecoder().decode([String: String].self, from: Data(text.utf8))
+                        {
+                            delay = 1
+                            if json["type"] == "changed" { await changed() }
+                        }
+                    }
+                } onCancel: {
+                    ws.cancel(with: .goingAway, reason: nil)
+                }
+            } catch {
+                if Task.isCancelled { return }
+                await changed()
+            }
+            ws.cancel(with: .goingAway, reason: nil)
+            try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+            delay = min(30, delay * 2)
+        }
+    }
+
     func state() async throws -> Household {
         let data = try await request("v1/state")
         return try JSONDecoder().decode(Household.self, from: data).checked()
@@ -69,7 +117,9 @@ struct Hub {
     }
     static func save(_ hub: Hub?) throws {
         let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw HomeError("无法清除旧配对，请检查钥匙串") }
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw HomeError("无法清除旧配对，请检查钥匙串")
+        }
         if let hub {
             var q = query
             q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
@@ -125,7 +175,48 @@ enum Sheet: Identifiable {
     @Published var devicesFound = [[String: Any]]()
     @Published private(set) var hub: Hub?
     @Published private(set) var data: Household
-    @Published var plan = Plan.example
+    @Published private(set) var localPlan = Plan.example
+    @Published private(set) var sharedPlan: Plan?
+    @Published var preferLocal = false
+    var plan: Plan { preferLocal ? localPlan : sharedPlan ?? localPlan }
+    var owner: Bool { (data.role ?? "owner") == "owner" }
+    var usingShared: Bool { !preferLocal && sharedPlan != nil }
+    var placements: [Placement] {
+        if usingShared { return data.layout?.bindings.filter { data.device($0.id) != nil } ?? [] }
+        guard plan.sample, data.mode == "mock", ready else { return [] }
+        return data.devices.compactMap { d in
+            guard let a = d.pose, a.count == 4, let key = d.product?.key,
+                plan.rooms.contains(where: { $0.name == d.room && $0.contains([a[0], a[1]]) })
+            else { return nil }
+            return Placement(
+                entity_id: d.id, model: key, room_id: d.room, x: a[0], z: a[1], base: a[2], yaw: a[3])
+        }
+    }
+    func chooseLocal(_ value: Bool) {
+        preferLocal = value
+        planRevision = UUID()
+        focus = ""
+        filter = ""
+    }
+    func shareLocal() async throws {
+        guard let hub, let scan = localPlan.source, let rev = data.layout_revision, owner else { return }
+        let layout = SharedLayout(survey: scan, bindings: [])
+        _ = try await hub.request("v1/layout", ["revision": rev, "layout": layout.json], "PUT")
+        chooseLocal(false)
+        await refresh()
+        if ready { tell("已共享本机户型") }
+    }
+    func apply(_ snapshot: Household, force: Bool = false) {
+        let changed =
+            force || data.layout_revision != snapshot.layout_revision
+            || data.layout?.bindings != snapshot.layout?.bindings || !ready
+        data = snapshot
+        if changed {
+            sharedPlan = snapshot.layout.flatMap { try? Plan.from($0.survey) }
+            chooseLocal(force ? false : preferLocal)
+        }
+    }
+    @Published var connectionID = UUID()
     @Published var planRevision = UUID()
     @Published var focus = ""
     @Published var mode: Int { didSet { defaults.set(mode, forKey: "spaceMode") } }
@@ -141,21 +232,25 @@ enum Sheet: Identifiable {
         let demo = try! Data(contentsOf: Bundle.main.url(forResource: "demo", withExtension: "json")!)
         sample = try! JSONDecoder().decode(Household.self, from: demo).checked()
         data =
-            (try? JSONDecoder().decode(Household.self, from: prefs.data(forKey: "native-demo") ?? Data()).checked())
+            (try? JSONDecoder().decode(Household.self, from: prefs.data(forKey: "native-demo") ?? Data())
+                .checked())
             ?? sample
         mode = prefs.integer(forKey: "spaceMode")
+        data.migrate(sample)
         if !testing && prefs.bool(forKey: "restoreHub") {
             hub = Hub.saved()
             if hub != nil { error = "正在连接中枢…" } else { note = "请重新配对中枢" }
         }
-        if let saved = prefs.data(forKey: "native-plan"), let model = try? Plan.decode(saved) { plan = model }
+        if let saved = prefs.data(forKey: "native-plan"), let model = try? Plan.decode(saved) {
+            localPlan = model
+        }
         #if os(iOS)
             if let key = prefs.string(forKey: "home-project"), UUID(uuidString: key) != nil,
                 let url = try? ScanPackage.library().appendingPathComponent(key).appendingPathComponent(
                     "scan.json"),
                 let project = try? Plan.load(url)
             {
-                plan = project
+                localPlan = project
             }
         #endif
     }
@@ -184,7 +279,8 @@ enum Sheet: Identifiable {
         }
     }
     func showPlan(_ model: Plan, open: Bool = true) {
-        plan = model
+        localPlan = model
+        preferLocal = true
         planRevision = UUID()
         focus = ""
         filter = ""
@@ -221,14 +317,15 @@ enum Sheet: Identifiable {
         page = .home
     }
     func pair(_ address: String, _ key: String, _ remember: Bool) async throws {
-        let next = try Hub(address, key.clean)
+        let next = try await Hub.paired(address, key)
         let snapshot = try await next.state()
         if !testing {
             if remember || defaults.bool(forKey: "restoreHub") { try Hub.save(remember ? next : nil) }
             defaults.set(remember, forKey: "restoreHub")
         }
         hub = next
-        data = snapshot
+        apply(snapshot, force: true)
+        connectionID = UUID()
         resetUI()
         tell(status)
     }
@@ -242,10 +339,14 @@ enum Sheet: Identifiable {
         }
         defaults.removeObject(forKey: "restoreHub")
         hub = nil
+        sharedPlan = nil
+        chooseLocal(false)
+        connectionID = UUID()
         if reset { defaults.removeObject(forKey: "native-demo") }
         data =
             (try? JSONDecoder().decode(Household.self, from: defaults.data(forKey: "native-demo") ?? Data())
                 .checked()) ?? sample
+        data.migrate(sample)
         resetUI()
     }
     func refresh() async {
@@ -254,10 +355,11 @@ enum Sheet: Identifiable {
             return
         }
         do {
-            data = try await hub.state()
+            apply(try await hub.state())
             error = ""
             if !data.rooms.contains(filter) { filter = "" }
         } catch {
+            sharedPlan = nil
             self.error = error.localizedDescription
             active = ""
             sheet = nil
@@ -315,7 +417,9 @@ enum Sheet: Identifiable {
     func assign(_ id: String, _ room: String) async throws {
         let name = room.clean.isEmpty ? "未分配" : room.clean
         guard name.count <= 24 else { throw HomeError("房间名过长") }
-        try await change("v1/room", body: ["entity_id": id, "room": name], method: "PUT", message: "移至" + name) {
+        try await change(
+            "v1/room", body: ["entity_id": id, "room": name], method: "PUT", message: "移至" + name
+        ) {
             copy in
             if let i = copy.devices.firstIndex(where: { $0.id == id }) { copy.devices[i].room = name }
         }

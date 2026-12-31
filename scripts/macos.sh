@@ -8,7 +8,7 @@ app="$target/AllLink.app/Contents"
 rm -rf "$app"
 mkdir -p "$app/MacOS" "$app/Resources" "$target/AllLink.iconset"
 cp clients/macos/Info.plist "$app/"
-cp clients/shared/demo.json static/assets/home.webp "$app/Resources/"
+cp clients/shared/demo.json clients/shared/meshes.json static/assets/home.webp "$app/Resources/"
 for size in 16 32 128 256 512; do
   sips -z $size $size clients/macos/Icon.png --out "$target/AllLink.iconset/icon_${size}x${size}.png" >/dev/null
   sips -z $((size*2)) $((size*2)) clients/macos/Icon.png --out "$target/AllLink.iconset/icon_${size}x${size}@2x.png" >/dev/null

@@ -1,6 +1,21 @@
 // The native app owns the selected project. Keep only the view preference in
 // web storage there. Browser users can explicitly import local scan.json geometry.
-function homeSpace({ read, write, button, icon, escape, toast, refresh, devices }) {
+function homeSpace({
+  read,
+  write,
+  button,
+  icon,
+  escape,
+  toast,
+  refresh,
+  devices,
+  publish,
+  remote,
+  owner,
+  snapshot,
+  device,
+  symbol,
+}) {
   const native =
     typeof window.AllLinkChrome?.openScanLibrary === 'function' ||
     !!window.webkit?.messageHandlers?.allLinkScan;
@@ -33,9 +48,79 @@ function homeSpace({ read, write, button, icon, escape, toast, refresh, devices 
     regions = spaceModel.regions(plan);
     reset();
   }
+  let source,
+    revision,
+    shared = false,
+    editing = null,
+    bindings = [],
+    localOnly = false;
+  const find = id => devices().find(d => d.entity_id === id);
+  function defaults() {
+    if (!model.sample) return [];
+    return devices()
+      .filter(
+        d =>
+          d.pose &&
+          d.product &&
+          model.survey.rooms.some(
+            r => r.name === d.room && spaceModel.inside(r.floors[0], d.pose[0], d.pose[1]),
+          ),
+      )
+      .map(d => {
+        const [x, z, base, yaw] = d.pose;
+        return { entity_id: d.entity_id, room_id: d.room, model: d.product.key, x, z, base, yaw };
+      });
+  }
+  function local() {
+    const saved = read('spaceSurvey', null);
+    try {
+      use(spaceModel.load(saved));
+    } catch {
+      use(null);
+    }
+  }
+  function reconcile() {
+    const data = snapshot();
+    if (source !== remote() || !data) {
+      if (!native && (shared || editing || source !== undefined)) local();
+      source = remote();
+      revision = undefined;
+      shared = false;
+      localOnly = false;
+      editing = null;
+    }
+    if (!data || native) return;
+    if (editing && !editing.saving && data.layout_revision !== editing.revision) {
+      editing = null;
+      localOnly = false;
+      revision = undefined;
+      toast('中枢户型已变更，请根据最新布局重新编辑', true);
+    }
+    if (editing) return;
+    // Permission edits can change the visible subset without changing the home revision.
+    const rev = remote() ? JSON.stringify([data.layout_revision, data.layout?.bindings]) : data.layout;
+    if (revision !== rev) {
+      revision = rev;
+      if (data.layout && !localOnly) {
+        try {
+          const survey = data.layout.survey;
+          use(spaceModel.load({ ...survey, rooms: survey.rooms.map(r => ({ ...r, photos: [] })) }));
+          shared = true;
+          bindings = data.layout.bindings.map(b => ({ ...b }));
+        } catch {
+          local();
+          toast('共享户型格式异常，保留本机视图', true);
+        }
+      } else if (shared) local();
+    }
+    if (!shared && model?.sample) bindings = defaults();
+  }
   function use(project) {
     model = project;
     select('');
+    shared = false;
+    editing = null;
+    bindings = defaults();
   }
   function switchMode(value) {
     mode = value;
@@ -84,6 +169,11 @@ function homeSpace({ read, write, button, icon, escape, toast, refresh, devices 
         if (file.size > 8 * 1024 * 1024) throw Error();
         const next = spaceModel.load(JSON.parse(await file.text()));
         use(next);
+        localOnly = true;
+        if (!remote() && snapshot()) {
+          snapshot().layout = null;
+          write('demo', snapshot());
+        }
         write('spaceSurvey', { format: 'AllLinkScan', version: 1, unit: 'm', ...next.survey });
         switchMode('orbit');
         refresh(true);
@@ -101,18 +191,11 @@ function homeSpace({ read, write, button, icon, escape, toast, refresh, devices 
       ['orbit', '3D 户型'],
     ];
     const group = choices
-      .map(([value, label]) =>
-        button(label, 'space:' + value, '', 'aria-pressed="' + (mode === value) + '"'),
-      )
+      .map(([value, label]) => button(label, 'space:' + value, '', 'aria-pressed="' + (mode === value) + '"'))
       .join('');
     const action = native
       ? button(icon('scan-line') + '扫描', 'roomScan', 'spaceSource')
-      : button(
-          icon('archive-restore') + '导入',
-          'space:import',
-          'spaceSource',
-          'title="导入本机 scan.json"',
-        );
+      : button(icon('archive-restore') + '导入', 'space:import', 'spaceSource', 'title="导入本机 scan.json"');
     return (
       '<div class="spaceTools"><div role="group" aria-label="首页视图" class="spaceModes">' +
       group +
@@ -124,36 +207,103 @@ function homeSpace({ read, write, button, icon, escape, toast, refresh, devices 
 
   const control = (content, key, title) =>
     button(content, 'space:' + key, '', 'aria-label="' + title + '" title="' + title + '"');
+  function editor() {
+    if (!editing) return '';
+    const e = editing;
+    return `<div class="bindingControls">
+      <p class="full sub">点房间内放置，拖动图标可调整位置。保存会更新设备所在房间。${remote() ? '将替换中枢共享户型，包含房间几何与设备位置，不含照片。' : '仅保存到本机。'}</p>
+      <label class="full">设备<select id="bindingId">${devices()
+        .filter(d => d.domain !== 'scene')
+        .map(
+          d =>
+            `<option value="${escape(d.entity_id)}" ${d.entity_id === e.id ? 'selected' : ''}>${escape(d.name)} · ${escape(d.room)}${bindings.some(b => b.entity_id === d.entity_id) ? ' ✓' : ''}</option>`,
+        )
+        .join('')}</select></label>
+      <label class="full">外观<select id="bindingModel">${[...catalogue.products.values()].map(p => `<option value="${p.key}" ${p.key === e.model ? 'selected' : ''}>${escape(p.category + ' · ' + p.brand + ' ' + p.model)}</option>`).join('')}</select></label>
+      <label>底部高度 (m)<input type="number" min="0" max="30" step="0.01" id="bindingBase" value="${e.base}"></label>
+      <label>朝向 (°)<input type="number" min="-360" max="360" id="bindingYaw" value="${Math.round((e.yaw * 180) / Math.PI)}"></label>
+      <div class="row wrap full">${button('移除定位', 'space:remove')}${button('取消', 'space:cancel')}${button(remote() ? '保存并共享' : '保存布局', 'space:save', 'primary grow')}</div>
+    </div>`;
+  }
+  function choose(id) {
+    const b = bindings.find(b => b.entity_id === id),
+      d = find(id);
+    editing = {
+      ...editing,
+      id,
+      model: b?.model || d?.product?.key || 'ceiling',
+      base: b?.base ?? 0,
+      yaw: b?.yaw ?? 0,
+    };
+  }
+  function placement() {
+    const { id, model, base, yaw } = editing;
+    const b = bindings.find(b => b.entity_id === id);
+    if (b) Object.assign(b, { model, base, yaw });
+  }
+  function place(id, point) {
+    const r = regions.find(r => r.floors.some(f => spaceModel.inside(f.points, ...point)));
+    if (!r) return false;
+    if (id !== editing.id) choose(id);
+    const [x, z] = point.map((v, i) => Math.round((v + plan.offset[i]) * 10000) / 10000);
+    bindings = bindings.filter(b => b.entity_id !== id);
+    bindings.push({ entity_id: id, room_id: r.id, x, z });
+    placement();
+    return true;
+  }
   function html(photo) {
+    reconcile();
     if (mode === 'photo' || pending) return photo + toolbar();
-    if (!plan) select('');
+    if (!plan) use(null);
+    const available = bindings.filter(
+      b => find(b.entity_id) && catalogue.products.has(b.model) && regions.some(r => r.id === b.room_id),
+    );
+    plan = {
+      ...plan,
+      devices: available.map(b => ({
+        ...b,
+        x: b.x - plan.offset[0],
+        z: b.z - plan.offset[1],
+        device: find(b.entity_id),
+        base: ['ac', 'curtain', 'radar', 'camera', 'panel', 'meter', 'contact', 'lock'].includes(b.model)
+          ? Math.min(b.base, 0.76)
+          : b.base,
+      })),
+    };
     const chosen = regions.find(r => r.id === focus);
     const area = plan.floors.reduce((sum, f) => sum + f.area, 0);
-    const title = chosen ? chosen.name : model.sample ? '示例户型' : '我的户型';
+    const title = chosen
+      ? chosen.name
+      : shared && remote()
+        ? '共享户型'
+        : model.sample
+          ? '示例户型'
+          : '我的户型';
     const count = chosen ? devices().filter(d => d.room === chosen.name).length : 0;
     const measure = chosen ? '层高 ' + plan.floors[0].height.toFixed(2) + ' m' : regions.length + ' 间';
     const subtitle = measure + ' · 约 ' + area.toFixed(1) + ' m²';
-    const tags = chosen
-      ? ''
-      : regions
-          .map((r, i) =>
-            button(
-              escape(r.name),
-              'space:room-' + i,
-              'spaceLabel',
-              'aria-label="进入' + escape(r.name) + '"',
-            ),
-          )
-          .join('');
+    const tags =
+      chosen || editing
+        ? ''
+        : regions
+            .map((r, i) =>
+              button(
+                escape(r.name),
+                'space:room-' + i,
+                'spaceLabel',
+                'aria-label="进入' + escape(r.name) + '"',
+              ),
+            )
+            .join('');
     const actions =
       (chosen ? button(icon('arrow-left') + '全屋', 'space:all', 'spaceGlass') : '') +
       (count ? button('设备 ' + count + ' 台', 'space:devices', 'spaceGlass') : '') +
-      (!native && !model.sample && !chosen ? button('移除户型', 'space:clear', 'spaceGlass') : '');
+      (!native && (!shared || !remote()) && !editing && !model.sample && !chosen
+        ? button('移除户型', 'space:clear', 'spaceGlass')
+        : '');
     const hint = mode === 'orbit' ? '拖动旋转 · 双指缩放' : '拖动平移 · 双指缩放';
     const picker = model.survey.rooms
-      .map((r, i) =>
-        button(escape(r.name), 'space:room-' + i, '', 'aria-pressed="' + (focus === r.id) + '"'),
-      )
+      .map((r, i) => button(escape(r.name), 'space:room-' + i, '', 'aria-pressed="' + (focus === r.id) + '"'))
       .join('');
     return (
       '<section class="hero spaceHero' +
@@ -170,6 +320,18 @@ function homeSpace({ read, write, button, icon, escape, toast, refresh, devices 
       hint +
       '">' +
       tags +
+      plan.devices
+        .map((b, i) => {
+          const d = b.device;
+          const on = !['off', 'idle', 'unknown', 'closed', 'unavailable', 'docked'].includes(d.state);
+          return button(
+            symbol(d),
+            'space:pin-' + i,
+            'pin' + (on ? ' lit' : '') + (editing?.id === b.entity_id ? ' selected' : ''),
+            'aria-label="' + escape(d.name) + '" title="' + escape(d.name) + '"',
+          );
+        })
+        .join('') +
       '</div>' +
       '<div class="spaceFoot"><div class="spaceHint">' +
       hint +
@@ -183,7 +345,14 @@ function homeSpace({ read, write, button, icon, escape, toast, refresh, devices 
       '<div class="spaceRooms" role="group" aria-label="户型房间">' +
       button('全屋', 'space:all', '', 'aria-pressed="' + !focus + '"') +
       picker +
-      '</div>'
+      '</div>' +
+      (editing
+        ? editor()
+        : `<div class="row wrap">${owner() && devices().some(d => d.domain !== 'scene') && !native ? button('布置设备', 'space:edit', 'link') : ''}
+      ${shared && remote() ? button('查看本机户型', 'space:local', 'link') : ''}
+      ${shared && remote() && owner() ? button('取消共享', 'space:unshare', 'link') : ''}
+      ${localOnly && remote() && snapshot()?.layout ? button('查看共享户型', 'space:shared', 'link') : ''}
+      </div>`)
     );
   }
 
@@ -206,6 +375,21 @@ function homeSpace({ read, write, button, icon, escape, toast, refresh, devices 
       gpu(plan, view);
     } else spaceRender.flat(flat, plan, view);
     const used = [];
+    stage.querySelectorAll('.pin').forEach((el, i) => {
+      const b = plan.devices[i];
+      const [x, py] = view.project([b.x, b.z]);
+      const y =
+        py -
+        (mode === 'orbit'
+          ? (b.base + catalogue.products.get(b.model).mm[2] / 2000) * view.scale * view.cp
+          : 0);
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+      const hide = !editing && !focus && used.some(p => Math.hypot(p.x - x, p.y - y) < 21);
+      el.style.visibility = hide ? 'hidden' : 'visible';
+      if (!hide) used.push({ x, y });
+    });
+    used.length = 0;
     stage.querySelectorAll('.spaceLabel').forEach((b, i) => {
       const [x, y] = view.project(regions[i].label);
       const bw = b.offsetWidth / 2 + 3,
@@ -249,13 +433,14 @@ function homeSpace({ read, write, button, icon, escape, toast, refresh, devices 
       const [a, b] = points.values();
       return Math.max(4, Math.hypot(a.x - b.x, a.y - b.y));
     };
-    let start, moved;
+    let start, moved, drag;
     el.onpointerdown = e => {
       if (e.button || points.size >= 2) return;
       el.setPointerCapture(e.pointerId);
       const pt = { x: e.clientX, y: e.clientY };
       moved = points.size > 0;
       start = pt;
+      drag = editing && !moved ? e.target.closest('.pin') : null;
       points.set(e.pointerId, pt);
     };
     el.onpointermove = e => {
@@ -265,6 +450,12 @@ function homeSpace({ read, write, button, icon, escape, toast, refresh, devices 
         y = e.clientY;
       if (!moved && Math.hypot(x - start.x, y - start.y) < 5) return;
       moved = true;
+      if (drag) {
+        const r = el.getBoundingClientRect();
+        drag.style.left = x - r.left + 'px';
+        drag.style.top = y - r.top + 'px';
+        return;
+      }
       const two = points.size === 2;
       const span = two && distance();
       points.set(e.pointerId, { x, y });
@@ -283,7 +474,25 @@ function homeSpace({ read, write, button, icon, escape, toast, refresh, devices 
     };
     el.onpointercancel = el.onlostpointercapture = e => points.delete(e.pointerId);
     el.onpointerup = e => {
-      if (!points.delete(e.pointerId) || moved || !view || focus) return;
+      if (!points.delete(e.pointerId) || !view || document.body.hasAttribute('aria-busy')) return;
+      if (editing && (!moved || drag)) {
+        const r = el.getBoundingClientRect();
+        const id = drag
+          ? plan.devices[[...el.querySelectorAll('.pin')].indexOf(drag)]?.entity_id
+          : editing.id;
+        if (!moved && drag) choose(id);
+        else if (!place(id, view.floor(e.clientX - r.left, e.clientY - r.top)))
+          toast('请放在房间轮廓内', true);
+        refresh(false);
+        return;
+      }
+      if (moved) return;
+      const pin = document.elementFromPoint(e.clientX, e.clientY)?.closest('.pin');
+      if (pin) {
+        pin.click();
+        return;
+      }
+      if (focus) return;
       // Capture is on the stage, so hit test the final position, including labels.
       const btn = document.elementFromPoint(e.clientX, e.clientY)?.closest('.spaceLabel');
       const r = el.getBoundingClientRect();
@@ -312,6 +521,20 @@ function homeSpace({ read, write, button, icon, escape, toast, refresh, devices 
     if (!stage) return;
     stage.prepend(mode === 'orbit' ? orbit : flat);
     gestures(stage);
+    if (editing) {
+      const field = name => document.getElementById('binding' + name);
+      field('Id').onchange = () => {
+        choose(field('Id').value);
+        refresh(false);
+      };
+      for (const key of ['Model', 'Base', 'Yaw'])
+        field(key).onchange = () => {
+          editing.model = field('Model').value;
+          editing.base = clamp(Number(field('Base').value), 0, 30);
+          editing.yaw = (clamp(Number(field('Yaw').value), -360, 360) * Math.PI) / 180;
+          placement();
+        };
+    }
     observer = new ResizeObserver(update);
     observer.observe(stage);
     draw();
@@ -324,14 +547,87 @@ function homeSpace({ read, write, button, icon, escape, toast, refresh, devices 
         (track.clientWidth - tab.offsetWidth) / 2;
     }
   }
-  function action(key) {
+  async function action(key) {
+    if (key.startsWith('pin-')) {
+      const b = plan.devices[Number(key.slice(4))];
+      if (editing) {
+        choose(b.entity_id);
+        return refresh(false);
+      }
+      return device(b.entity_id);
+    }
+    if (key === 'edit') {
+      editing = { original: bindings, revision: snapshot().layout_revision };
+      bindings = bindings.filter(b => find(b.entity_id)).map(b => ({ ...b }));
+      choose(devices().find(d => d.domain !== 'scene').entity_id);
+      switchMode('plan');
+      select('');
+      return refresh(false);
+    }
+    if (key === 'cancel') {
+      bindings = editing.original;
+      editing = null;
+      return refresh(false);
+    }
+    if (key === 'remove') {
+      bindings = bindings.filter(b => b.entity_id !== editing.id);
+      return refresh(false);
+    }
+    if (key === 'local') {
+      local();
+      localOnly = true;
+      return refresh(false);
+    }
+    if (key === 'shared') {
+      revision = undefined;
+      localOnly = false;
+      return refresh(false);
+    }
+    if (key === 'unshare') {
+      if (confirm('取消全屋共享？本机导入的文件会保留。')) await publish(null, snapshot().layout_revision);
+      return;
+    }
+    if (key === 'save') {
+      const survey = { format: 'AllLinkScan', version: 1, unit: 'm', ...model.survey };
+      if (survey.rooms.some(r => r.floors.length !== 1 || r.floors[0].length > 64))
+        throw Error('共享要求每间房有一个 3 至 64 点的轮廓');
+      if (
+        remote() &&
+        snapshot().layout &&
+        localOnly &&
+        !confirm('用本机户型和当前设备定位覆盖中枢共享户型？')
+      )
+        return;
+      const current = editing;
+      current.saving = true;
+      try {
+        await publish({ survey, bindings }, current.revision);
+      } catch (error) {
+        current.saving = false;
+        if (editing && snapshot()?.layout_revision !== current.revision) refresh(false);
+        throw error;
+      }
+      editing = null;
+      localOnly = false;
+      revision = undefined;
+      refresh(false);
+      toast(remote() ? '布局已共享' : '布局已保存');
+      return;
+    }
+    if (editing && !['in', 'out', 'reset', 'expand', 'plan', 'all'].includes(key))
+      return toast('请先保存或取消布置');
     if (['photo', 'plan', 'orbit'].includes(key)) {
       pending = false;
       switchMode(key);
     } else if (key === 'import') return importPlan();
     else if (key === 'clear' && !native) {
       write('spaceSurvey', null);
+      if (!remote()) {
+        snapshot().layout = null;
+        write('demo', snapshot());
+      }
       use(null);
+      localOnly = true;
     } else if (key === 'expand') expanded = !expanded;
     else if (key === 'reset') {
       reset();

@@ -26,7 +26,11 @@ enum Parameter: Codable, Equatable {
     case text(String)
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
-        if let n = try? c.decode(Double.self) { self = .number(n) } else { self = .text(try c.decode(String.self)) }
+        if let n = try? c.decode(Double.self) {
+            self = .number(n)
+        } else {
+            self = .text(try c.decode(String.self))
+        }
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.singleValueContainer()
@@ -83,6 +87,12 @@ extension Encodable {
 struct Device: Codable, Identifiable {
     let entity_id, name, domain: String
     var state, room: String
+    struct Product: Codable {
+        let key, brand, model, spec, source: String
+        let mm: [Double]
+    }
+    var product: Product?
+    var pose: [Float]?
     struct Attributes: Codable {
         var brightness, current_position, current_temperature, temperature, color_temp_kelvin: Double?
         var min_temp, max_temp, target_temp_step, min_color_temp_kelvin, max_color_temp_kelvin: Double?
@@ -116,7 +126,18 @@ struct Device: Codable, Identifiable {
         if !online { return "离线" }
         let a = attributes
         if domain == "sensor" { return state + (a.unit_of_measurement ?? "") }
-        if domain == "binary_sensor" { return on ? "已触发" : "未触发" }
+        if domain == "binary_sensor" {
+            switch a.device_class {
+            case "connectivity": return on ? "已联网" : "未联网"
+            case "moisture": return on ? "检测到水" : "干燥"
+            case "window", "door", "opening": return on ? "已打开" : "已关闭"
+            default: return on ? "已触发" : "未触发"
+            }
+        }
+        if domain == "lock" { return ["locked": "已上锁", "unlocked": "未上锁"][state] ?? state }
+        if domain == "vacuum" { return state == "docked" ? "充电座待机" : state }
+        if domain == "camera" { return state == "idle" ? "待机" : state }
+        if domain == "media_player" { return state == "playing" ? "播放中" : state }
         if domain == "scene" { return "执行场景" }
         if !on { return "已关闭" }
         if let n = a.brightness { return "亮度 \(n.label)%" }
@@ -143,7 +164,8 @@ struct Device: Codable, Identifiable {
             guard lo < hi, step > 0, (hi - lo) / step < 100000 else { return nil }
             return Level(lo, hi, step, a.temperature ?? 25)
         case "set_color_temp":
-            guard let lo = a.min_color_temp_kelvin, let hi = a.max_color_temp_kelvin, lo > 0, hi > lo, hi < 100000
+            guard let lo = a.min_color_temp_kelvin, let hi = a.max_color_temp_kelvin, lo > 0, hi > lo,
+                hi < 100000
             else { return nil }
             return Level(lo, hi, 1, a.color_temp_kelvin ?? 4000)
         case "set_brightness": return Level(0, 100, 1, a.brightness ?? 80)
@@ -217,7 +239,34 @@ struct Event: Codable {
     }
 }
 
+struct Placement: Codable, Identifiable, Equatable {
+    let entity_id, model, room_id: String
+    let x, z, base, yaw: Float
+    var point: Point { [x, z] }
+    var displayBase: Float {
+        ["ac", "curtain", "radar", "camera", "panel", "meter", "contact", "lock"].contains(model)
+            ? min(base, 0.76) : base
+    }
+    var id: String { entity_id }
+}
+struct SharedLayout: Codable {
+    let survey: Plan.Scan
+    let bindings: [Placement]
+}
 struct Household: Codable {
+    var role: String?
+    var layout_revision: Int?
+    var layout: SharedLayout?
+    mutating func migrate(_ template: Household) {
+        for d in template.devices {
+            if let i = devices.firstIndex(where: { $0.id == d.id }) {
+                devices[i].product = d.product
+                devices[i].pose = d.pose
+            } else {
+                devices.append(d)
+            }
+        }
+    }
     var devices: [Device]
     var scenes: [Routine]
     var events: [Event]
@@ -238,7 +287,9 @@ struct Household: Codable {
     mutating func perform(_ cmds: [Action]) throws {
         var next = devices
         for cmd in cmds {
-            guard let i = next.firstIndex(where: { $0.id == cmd.entity_id }) else { throw HomeError("场景中的设备不存在") }
+            guard let i = next.firstIndex(where: { $0.id == cmd.entity_id }) else {
+                throw HomeError("场景中的设备不存在")
+            }
             try next[i].apply(cmd)
         }
         devices = next
@@ -254,7 +305,9 @@ struct Household: Codable {
             cmd = d.command(cover ? "open_cover" : "turn_on")
         } else if ["关闭", "关", "关上", "合上"].contains(rest) {
             cmd = d.command(cover ? "close_cover" : "turn_off")
-        } else if let mode = modes.first(where: { [$0.value, "切换到" + $0.value, "切换为" + $0.value].contains(rest) }) {
+        } else if let mode = modes.first(where: {
+            [$0.value, "切换到" + $0.value, "切换为" + $0.value].contains(rest)
+        }) {
             cmd = Action(entity_id: d.id, action: "set_hvac_mode", value: .text(mode.key))
         } else {
             let pattern = #"^(亮度|色温|温度|开合)?(调到|调至|设置为|设为)?(-?\d+(?:\.\d+)?)(%|度|°C|K|开)?$"#

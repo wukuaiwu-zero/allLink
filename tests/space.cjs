@@ -116,7 +116,7 @@ async function run() {
     assert.equal(await title(), '客厅');
     assert.ok((await page.locator('.spaceHeader').innerText()).includes('层高'));
     await tap('devices');
-    assert.equal(await page.locator('.card').count(), 6);
+    assert.equal(await page.locator('.card').count(), 12);
     await page.evaluate(() => window.scrollTo(0, 0));
     assert.equal(await page.evaluate(() => window.allLinkBack()), true);
     await tap('plan');

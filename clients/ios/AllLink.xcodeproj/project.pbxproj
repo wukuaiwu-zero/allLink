@@ -17,6 +17,7 @@
         AA0000000000000000000012 = {isa = PBXBuildFile; fileRef = AA0000000000000000000002; };
         AA0000000000000000000013 = {isa = PBXBuildFile; fileRef = AA0000000000000000000003; };
         AA0000000000000000000014 = {isa = PBXBuildFile; fileRef = AA0000000000000000000006; };
+        AF0000000000000000000014 = {isa = PBXBuildFile; fileRef = AF0000000000000000000006; };
 /* End PBXBuildFile section */
 /* Begin PBXFileReference section */
         AB0000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../apple/Space.swift"; sourceTree = "<group>"; };
@@ -33,6 +34,7 @@
         AA0000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
         AA0000000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AllLink.app; sourceTree = BUILT_PRODUCTS_DIR; };
         AA0000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = file; path = "../../static/assets/home.webp"; sourceTree = "<group>"; };
+        AF0000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = file; path = "../shared/meshes.json"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 /* Begin PBXGroup section */
         AA0000000000000000000020 = {isa = PBXGroup; children = (
@@ -49,6 +51,7 @@
             AA0000000000000000000003,
             AA0000000000000000000004,
             AA0000000000000000000006,
+            AF0000000000000000000006,
             AA0000000000000000000021,
         ); sourceTree = "<group>"; };
         AA0000000000000000000021 = {isa = PBXGroup; children = (
@@ -93,6 +96,7 @@
             AA0000000000000000000012,
             AA0000000000000000000013,
             AA0000000000000000000014,
+            AF0000000000000000000014,
         ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 /* Begin PBXProject section */
@@ -116,8 +120,8 @@
         AA0000000000000000000061 = {isa = XCBuildConfiguration; buildSettings = {
             ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
             CODE_SIGN_STYLE = Automatic;
-            CURRENT_PROJECT_VERSION = 12;
-            MARKETING_VERSION = 0.1.11;
+            CURRENT_PROJECT_VERSION = 13;
+            MARKETING_VERSION = 0.1.12;
             INFOPLIST_FILE = Info.plist;
             PRODUCT_BUNDLE_IDENTIFIER = com.alllink.home;
             PRODUCT_NAME = AllLink;
@@ -127,8 +131,8 @@
         AA0000000000000000000062 = {isa = XCBuildConfiguration; buildSettings = {
             ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
             CODE_SIGN_STYLE = Automatic;
-            CURRENT_PROJECT_VERSION = 12;
-            MARKETING_VERSION = 0.1.11;
+            CURRENT_PROJECT_VERSION = 13;
+            MARKETING_VERSION = 0.1.12;
             INFOPLIST_FILE = Info.plist;
             PRODUCT_BUNDLE_IDENTIFIER = com.alllink.home;
             PRODUCT_NAME = AllLink;

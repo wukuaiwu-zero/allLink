@@ -73,7 +73,12 @@ const spaceRender = (() => {
     let current, count;
     return (plan, v) => {
       if (plan !== current) {
-        const vertices = spaceModel.mesh(plan);
+        let vertices;
+        if (plan.mm) {
+          const batch = new studioGeometry.MeshBatch();
+          deviceModels.append(batch, plan, 0, 0, 0, 0);
+          vertices = new Float32Array(batch.data);
+        } else vertices = spaceModel.mesh(plan);
         gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
         count = vertices.length / 11;
         current = plan;
@@ -81,13 +86,7 @@ const spaceRender = (() => {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.uniform4f(camera, v.c, v.s, v.cp, v.sp);
-      gl.uniform4f(
-        frame,
-        (2 * v.scale) / v.w,
-        (2 * v.scale) / v.h,
-        (2 * v.x) / v.w - 1,
-        1 - (2 * v.y) / v.h,
-      );
+      gl.uniform4f(frame, (2 * v.scale) / v.w, (2 * v.scale) / v.h, (2 * v.x) / v.w - 1, 1 - (2 * v.y) / v.h);
       gl.drawArrays(gl.TRIANGLES, 0, count);
     };
   }
@@ -156,7 +155,12 @@ const spaceRender = (() => {
     const left = Math.min(...u),
       right = Math.max(...u);
     const near = Math.max(...v),
-      far = Math.min(...v) - 1.18 * cp;
+      far = Math.min(
+        Math.min(...v) - 1.18 * cp,
+        ...(plan.devices || []).map(
+          b => (b.x * s + b.z * c) * sp - (b.base + catalogue.products.get(b.model).mm[2] / 1000) * cp,
+        ),
+      );
     const scale =
       zoom * Math.min((w - 34) / Math.max(0.5, right - left), (h - 28) / Math.max(0.5, near - far));
     const x = (w - (left + right) * scale) / 2 + dx,

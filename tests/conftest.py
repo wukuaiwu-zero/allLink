@@ -9,6 +9,7 @@ os.environ.update(
     HA_MODE="mock",
     LLM_API_KEY="",
     HUB_TOKEN="",
+    HUB_ADVERTISE_IP="",
     HA_TOKEN="",
     HA_ENTITIES="",
     HA_READ_ONLY="true",

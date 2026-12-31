@@ -2,6 +2,7 @@ apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
 dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'androidx.annotation:annotation:1.8.2'
     implementation 'androidx.activity:activity-compose:1.9.1'
     implementation 'androidx.compose.material3:material3:1.2.1'
@@ -34,8 +35,8 @@ android {
         applicationId 'com.alllink.home'
         minSdk 26
         targetSdk 34
-        versionCode 12
-        versionName "0.1.11"
+        versionCode 13
+        versionName "0.1.12"
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -44,7 +45,7 @@ android {
 }
 
 tasks.register('copyHomePhoto', Sync) {
-    from('../../../static/assets/home.webp', '../../shared/demo.json')
+    from('../../../static/assets/home.webp', '../../shared/demo.json', '../../shared/meshes.json')
     into(layout.buildDirectory.dir("generated/home"))
 }
 preBuild.dependsOn 'copyHomePhoto'

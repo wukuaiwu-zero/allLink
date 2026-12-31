@@ -15,6 +15,7 @@ from core.access import data
 from core.adapters.home_assistant import create_ha_adapter
 from core.config import settings
 from core.devices import validate
+from core.live import Changes
 from core.schemas import SmartDeviceCommandRequest
 
 log = logging.getLogger("alllink.scenes")
@@ -76,8 +77,11 @@ class Household:
         self.path = path
         self.sample = sample
         self.lock = asyncio.Lock()
+        self.changes = Changes()
         info = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         self.scenes = info.get("scenes", sample_scenes() if sample else {})
+        self.layout = info.get("layout")
+        self.layout_revision = info.get("layout_revision", 0)
         self.rooms = info.get("rooms", {})
         self.last = info.get("last", {})
         self.events = deque(info.get("events", []), maxlen=100)
@@ -94,12 +98,15 @@ class Household:
             rooms=self.rooms,
             events=list(self.events),
             last=self.last,
+            layout=self.layout,
+            layout_revision=self.layout_revision,
         )
         if self.sample:
             obj["devices"] = list(self.adapter._entities.values())
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, self.path)
+        self.changes.notify()
 
     def record(self, message, success=True):
         self.events.appendleft(
@@ -115,6 +122,8 @@ class Household:
             d["room"] = self.rooms.get(d["entity_id"], d["room"]) or "未分配"
         return dict(
             devices=devices,
+            layout=self.layout,
+            layout_revision=self.layout_revision,
             scenes=[dict(id=k, **v) for k, v in self.scenes.items()],
             events=list(self.events),
             mode="mock" if self.sample else "real",

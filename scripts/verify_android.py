@@ -37,6 +37,8 @@ def verify_android():
             != (root / "static/assets/home.webp").read_bytes()
         ):
             raise ValueError("Stale home image")
+        if apk.read("assets/meshes.json") != (root / "clients/shared/meshes.json").read_bytes():
+            raise ValueError("Stale device meshes")
         if apk.read("assets/demo.json") != (root / "clients/shared/demo.json").read_bytes():
             raise ValueError("Stale demo data")
         if "lib/arm64-v8a/libfilament-jni.so" not in names:

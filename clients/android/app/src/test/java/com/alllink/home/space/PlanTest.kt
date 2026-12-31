@@ -42,7 +42,11 @@ class PlanTest {
          "openings":[{"x":5,"z":0,"yaw":0,"w":1,"kind":"window"}],
          "objects":[{"id":"t","kind":"table","x":6,"y":0.45,"z":1,"w":1,"h":0.9,"d":0.6,"yaw":0}]}]}"""
             )
-        val plan = Plan.from(doc)
+        doc.getJSONArray("rooms").getJSONObject(0).put("photos",org.json.JSONArray().put("private.jpg"))
+        val pin = JSONObject("""{"entity_id":"light.desk","room_id":"r","model":"lamp","x":6,"z":1,"base":0.78,"yaw":1.5}""")
+        val plan = Plan.from(doc, listOf(pin))
+        assertFalse(plan.survey.toString().contains("private.jpg"))
+        assertEquals(XZ(6.0, 1.0), plan.focused("r").placements.single().point)
         assertEquals(8.0, plan.area, 1e-6)
         assertEquals("t", plan.rooms.first().items.first().id)
         assertEquals(11.0, plan.edges.sumOf { it.width }, 1e-6)

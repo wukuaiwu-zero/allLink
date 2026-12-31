@@ -3,7 +3,7 @@
   const byAction = (action) => document.querySelector('[data-do="' + action + '"]');
   const text = (id) => byAction('device:' + id)?.innerText || '';
   if (!document.querySelector('#top')?.innerText.includes('体验家庭') ||
-      document.querySelectorAll('.card').length !== 10 ||
+      document.querySelectorAll('.card').length !== 24 ||
       localStorage.getItem('alllink.link')) return 'unexpected household';
   byAction('run:movie').click();
   if (!text('light.living_room_main').includes('15%')) return 'light failed';

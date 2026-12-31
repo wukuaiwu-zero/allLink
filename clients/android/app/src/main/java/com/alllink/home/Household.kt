@@ -1,6 +1,7 @@
 package com.alllink.home
 
 import java.time.OffsetDateTime
+import com.alllink.home.space.Plan
 import kotlin.math.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -102,7 +103,16 @@ internal class Device(val raw: JSONObject) {
             when {
                 broken -> "离线"
                 domain == "sensor" -> state + a.optString("unit_of_measurement")
-                domain == "binary_sensor" -> if (on) "有人" else "无人"
+                domain == "binary_sensor" -> when (a.optString("device_class")) {
+                    "moisture" -> if (on) "检测到水" else "干燥"
+                    "connectivity" -> if (on) "已联网" else "未联网"
+                    "door", "window", "opening" -> if (on) "已打开" else "已关闭"
+                    else -> if (on) "有人" else "无人"
+                }
+                domain == "lock" -> when(state) { "locked" -> "已上锁"; "unlocked" -> "未上锁"; else -> state }
+                domain == "vacuum" -> if (state == "docked") "充电座待机" else state
+                domain == "camera" -> "待机"
+                domain == "media_player" -> if (state == "playing") "播放中" else state
                 domain == "scene" -> "执行场景"
                 domain == "cover" && a.has("current_position") ->
                     (if (rack) "位置 " else "开合 ") + a.optInt("current_position") + "%"
@@ -223,6 +233,11 @@ internal class Household(val raw: JSONObject) {
     val events = raw.getJSONArray("events").rows()
     val readOnly = raw.optBoolean("read_only")
     val real = raw.getString("mode") == "real"
+    val shared by lazy {
+        raw.optJSONObject("layout")?.let { layout ->
+            runCatching { Plan.from(layout.getJSONObject("survey"),layout.list("bindings")) }.getOrNull()
+        }
+    }
 
     init {
         require(raw.getString("mode") in listOf("mock", "real")) { "中枢版本不兼容" }

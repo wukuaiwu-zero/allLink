@@ -99,7 +99,7 @@ class NativeHomeTest {
                 }
             }
             val hub = Hub("http://127.0.0.1:" + server.localPort + "/", fake)
-            assertEquals(10, hub.getState().devices.size)
+            assertEquals(24, hub.getState().devices.size)
             val failure = runCatching { hub.request("elsewhere") }.exceptionOrNull()
             worker.join(5000)
             assertTrue(failure?.message.orEmpty().contains("302"))

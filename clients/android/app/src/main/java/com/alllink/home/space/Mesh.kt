@@ -4,7 +4,7 @@ import com.alllink.home.scan.*
 import kotlin.math.*
 
 /** One interleaved position/color buffer, in metres relative to the plan centre. */
-internal class Mesh(private val plan: Plan) {
+internal class Mesh(private val plan: Plan, private val meshes: Map<String, ShortArray> = emptyMap()) {
     private var data = FloatArray(32768)
     private var size = 0
 
@@ -119,11 +119,33 @@ internal class Mesh(private val plan: Plan) {
         }
     }
 
+    private fun device(pin: Placement) {
+        val faces = meshes[pin.model] ?: return
+        for (i in faces.indices step 12) {
+            val rgb = (faces[i+9].toInt() shl 16) or (faces[i+10].toInt() shl 8) or faces[i+11].toInt()
+            val shade = if (faces[i+1] == faces[i+4] && faces[i+4] == faces[i+7]) 1f else .86f
+            for (j in i..i+6 step 3) {
+                val local = XZ(faces[j] / 10000.0, faces[j+2] / 10000.0)
+                vertex(pin.point + local.rotated(-pin.yaw), pin.displayBase + faces[j+1]/10000.0,rgb,shade)
+            }
+        }
+    }
+
     fun build(): FloatArray {
+        if (plan.previewSpan != null) {
+            plan.placements.forEach(::device)
+            return data.copyOf(size)
+        }
         val tones = intArrayOf(0xF3DDC0, 0xEAD3B5, 0xDAE4DB)
         for ((i, room) in plan.rooms.withIndex()) {
             for (tri in room.triangles) for (p in tri) vertex(p, 0.0, tones[i % tones.size], 1f)
-            room.items.forEach(::furniture)
+            room.items.filterNot { o -> o.kind == "television" && plan.placements.any {
+                it.model == "tv" && (it.point-o.center).length < .4
+            } }.forEach(::furniture)
+        }
+        for (pin in plan.placements) {
+            if (size > 1500000) break
+            device(pin)
         }
         for (w in plan.edges) {
             val p = w.point(w.width / 2)

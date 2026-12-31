@@ -224,6 +224,14 @@ struct AppEvents: ViewModifier {
                 case .failure(let error): home.tell(error.localizedDescription)
                 }
             }
+            .task(id: home.connectionID.uuidString + (phase == .active ? "active" : "paused")) {
+                guard phase == .active, let hub = home.hub else { return }
+                await hub.listen {
+                    if !Task.isCancelled && !home.busy && home.sheet == nil {
+                        home.task { await home.refresh() }
+                    }
+                }
+            }
             .task(id: phase) {
                 guard phase == .active else { return }
                 while !Task.isCancelled {

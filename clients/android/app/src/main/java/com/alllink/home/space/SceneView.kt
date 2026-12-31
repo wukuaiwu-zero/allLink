@@ -11,6 +11,14 @@ import java.nio.ByteOrder
 /** Native OpenGL swap chain. Render on gesture or data changes, not every display frame. */
 internal class SceneView(context: Context) :
     TextureView(context), TextureView.SurfaceTextureListener {
+    private val models by lazy {
+        val json = org.json.JSONObject(context.assets.open("meshes.json").bufferedReader().use { it.readText() })
+        json.keys().asSequence().associateWith { key ->
+            val bytes = android.util.Base64.decode(json.getString(key),android.util.Base64.DEFAULT)
+            val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            ShortArray(data.remaining()).also { data.get(it) }
+        }
+    }
     private var engine: Engine? = null
     private lateinit var renderer: Renderer
     private lateinit var camera: Camera
@@ -95,7 +103,7 @@ internal class SceneView(context: Context) :
 
     private fun load(e: Engine, plan: Plan) {
         clearMesh(e)
-        val data = Mesh(plan).build()
+        val data = Mesh(plan,models).build()
         val count = data.size / 7
         val vertices =
             buffer(data.size * 4).asFloatBuffer().apply {

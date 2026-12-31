@@ -34,6 +34,7 @@ import com.alllink.home.scan.ScanLibraryActivity
 import dev.liquidglass.components.*
 import dev.liquidglass.core.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import org.json.JSONObject
 
 internal val paper
@@ -90,6 +91,21 @@ class MainActivity : ComponentActivity() {
         state.readPlan()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                launch {
+                    snapshotFlow { state.hub }.collectLatest { link ->
+                        if (link == null) return@collectLatest
+                        var backoff = 1000L
+                        while (isActive) {
+                            link.changes().collect {
+                                backoff = 1000L
+                                state.refresh(true)
+                            }
+                            if (state.hub === link) state.refresh(true)
+                            delay(backoff)
+                            backoff = (backoff * 2).coerceAtMost(30000L)
+                        }
+                    }
+                }
                 while (isActive) {
                     state.refresh(true)
                     delay(20000)

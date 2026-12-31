@@ -96,8 +96,8 @@ internal fun HomePage(s: HomeState) {
             Offline(s)
             return@Column
         }
-        Section("快捷场景", "管理场景  ›") { s.page = 1 }
-        if (h.scenes.isEmpty()) Chip("创建第一个场景") { s.show("edit") }
+        if (s.owner) Section("快捷场景", "管理场景  ›") { s.page = 1 }
+        if (h.scenes.isEmpty()) { if (s.owner) Chip("创建第一个场景") { s.show("edit") } }
         else
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 val scenes = h.scenes.take(4)

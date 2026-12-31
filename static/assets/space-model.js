@@ -152,6 +152,11 @@ const spaceModel = (() => {
     // Avoid unlimited high-detail geometry on devices with a small GPU heap.
     let detail = 0;
     for (const spec of plan.items) {
+      if (
+        spec.type === 'tv' &&
+        plan.devices?.some(b => b.model === 'tv' && Math.hypot(b.x - spec.x, b.z - spec.z) < 0.4)
+      )
+        continue;
       const item = { ...spec, ...spec.overrides, scanned: true };
       const { x, z, w, d, h, mountY, rot } = item;
       if (++detail > 100 || batch.data.length > 900000) {
@@ -159,6 +164,10 @@ const spaceModel = (() => {
       } else {
         buildItemMesh(item, batch, batch, batch, [], false, 0);
       }
+    }
+    for (const b of plan.devices || []) {
+      if (batch.data.length > 2400000) break;
+      deviceModels.append(batch, catalogue.products.get(b.model), b.x, b.base, b.z, b.yaw);
     }
     return new Float32Array(batch.data);
   }

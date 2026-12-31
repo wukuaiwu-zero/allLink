@@ -12,6 +12,7 @@ class Settings(BaseSettings):
 
     hub_host: str = "0.0.0.0"
     hub_port: int = 8000
+    hub_advertise_ip: str = ""
     hub_token: str = ""
     data_dir: str = ".alllink"
 

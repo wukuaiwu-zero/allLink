@@ -8,7 +8,7 @@ import SwiftUI
         app.setActivationPolicy(.accessory)
         app.finishLaunching()
         let home = Home(testing: true)
-        guard home.data.devices.count == 10, let movie = home.data.scenes.first(where: { $0.id == "movie" }) else {
+        guard home.data.devices.count == 24, let movie = home.data.scenes.first(where: { $0.id == "movie" }) else {
             throw HomeError("Missing demo")
         }
         let view = NSHostingView(rootView: Dashboard().environmentObject(home))
@@ -99,6 +99,6 @@ import SwiftUI
             home.disconnect()
         }
         window.orderOut(nil)
-        print("PASS SwiftUI, 10 devices, actions, scene editing, room assignment and 2D plan")
+        print("PASS SwiftUI, 24 devices, actions, scene editing, room assignment and 2D plan")
     }
 }

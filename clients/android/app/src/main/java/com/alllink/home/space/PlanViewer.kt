@@ -27,7 +27,18 @@ import kotlin.math.*
 @Composable
 internal fun PlanViewer(s: HomeState) {
     val orbit = s.mode == 2
-    val plan = remember(s.plan, s.focus) { s.plan.focused(s.focus) }
+    val fallback = s.plan
+    val sources = s.home?.devices.orEmpty()
+    val pins = if (!fallback.sample || s.home?.real != false) fallback.placements
+    else sources.mapNotNull { device ->
+        val pose = device.raw.optJSONArray("pose") ?: return@mapNotNull null
+        val point = XZ(pose.getDouble(0),pose.getDouble(1))
+        if (fallback.rooms.none { it.name == device.room && it.contains(point) }) return@mapNotNull null
+        Placement(device.id,device.raw.getJSONObject("product").getString("key"),point,pose.getDouble(2),pose.getDouble(3))
+    }
+    val plan = remember(if (fallback === s.localPlan) fallback else fallback.id, s.focus, pins, s.home?.raw?.optInt("layout_revision"), s.preferLocal) {
+        Plan(fallback.id,fallback.rooms,fallback.sample,fallback.survey,pins).focused(s.focus)
+    }
     val room = plan.rooms.firstOrNull { it.id == s.focus }
     val initial = Pose.initial(orbit)
     var pose by remember(plan, orbit) { mutableStateOf(initial) }
@@ -50,7 +61,7 @@ internal fun PlanViewer(s: HomeState) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    room?.name ?: if (plan.sample) "示例户型" else "我的户型",
+                    room?.name ?: if (plan.sample) "示例户型" else if (fallback === s.home?.shared) "共享户型" else "我的户型",
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     fontSize = 19.sp,
@@ -135,6 +146,19 @@ internal fun PlanViewer(s: HomeState) {
                         update = { it.update(p) },
                     )
                 else FloorCanvas(plan, p)
+                val used = mutableListOf<XZ>()
+                for (pin in plan.placements) {
+                    val d = sources.find { it.id == pin.id } ?: continue
+                    val at = p.project(pin.point, pin.displayBase)
+                    if (used.any { (it-at).length < 22*density }) continue
+                    used.add(at)
+                    Box(Modifier.offset { IntOffset((at.x-11*density).roundToInt(),(at.z-11*density).roundToInt()) }
+                        .size(22.dp).clip(CircleShape).background(if (d.on) Color(0xffffcd73) else color)
+                        .clickable { s.show("device",pin.id) }.semantics { contentDescription = d.name },
+                        contentAlignment = Alignment.Center) {
+                        Glyph(d.symbol,14,if (d.on) color else Color.White)
+                    }
+                }
                 if (room == null) {
                     val seen = mutableListOf<XZ>()
                     for (r in plan.rooms) {
@@ -244,6 +268,40 @@ private fun FloorCanvas(plan: Plan, p: Projection) {
             screen(w.a),
             screen(w.b),
             thick * .74f,
+        )
+    }
+}
+
+// The product turntable reuses the plan's Filament renderer and its metre-based mesh.
+@Composable
+internal fun DevicePreview(product: org.json.JSONObject) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val am = context.getSystemService(android.app.ActivityManager::class.java)
+    if (am.deviceConfigurationInfo.reqGlEsVersion < 0x30000) return
+    val key = product.optString("key")
+    val plan = remember(key) {
+        val mm = product.getJSONArray("mm")
+        val diagonal = sqrt((0..2).sumOf { mm.getDouble(it).pow(2) }) / 1000.0
+        val stage = Plan.example()
+        val display = Placement("preview", key, stage.center, -mm.getDouble(2)/2000, 0.0)
+        Plan("preview", stage.rooms, placements = listOf(display), previewSpan = diagonal)
+    }
+    var pose by remember(key) { mutableStateOf(Pose(.5, if(key=="cassette") -.6 else .35)) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current.density
+    Box(Modifier.fillMaxWidth().height(185.dp).clip(RoundedCornerShape(16.dp))
+        .onSizeChanged { size = it }
+        .pointerInput(key) {
+            detectTransformGestures { _, pan, _, _ ->
+                pose = pose.copy(yaw=pose.yaw-pan.x*.015/density,
+                    pitch=(pose.pitch+pan.y*.012/density).coerceIn(-1.5,1.5))
+            }
+        }.semantics { contentDescription = "拖动旋转设备模型" }
+    ) {
+        if (size.width > 0 && size.height > 0) AndroidView(
+            factory = { SceneView(it) }, modifier = Modifier.fillMaxSize(),
+            onReset=null, onRelease={ it.release() },
+            update = { it.update(Projection(plan, pose, size.width, size.height, density)) }
         )
     }
 }

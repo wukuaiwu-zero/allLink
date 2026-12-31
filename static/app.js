@@ -77,6 +77,8 @@
     scene: ['layers-3', 'purple'],
     media_player: ['speaker', 'blue'],
     lock: ['lock-keyhole', 'purple'],
+    vacuum: ['house', 'mint'],
+    camera: ['scan-line', 'blue'],
   };
   const modes = {
     cool: '制冷',
@@ -107,6 +109,7 @@
     if (!home) return fresh();
     for (const d of home.devices) {
       const current = sampleHome.devices.find(x => x.entity_id === d.entity_id);
+      if (current) Object.assign(d, { product: current.product, pose: current.pose });
       if (!current || (d.domain !== 'climate' && d.domain !== 'light')) continue;
       if (
         (d.domain === 'climate' && !d.attributes.hvac_modes) ||
@@ -116,6 +119,8 @@
         d.capabilities = [...current.capabilities];
       }
     }
+    for (const d of sampleHome.devices)
+      if (!home.devices.some(item => item.entity_id === d.entity_id)) home.devices.push(copy(d));
     return home;
   }
   let link = read('link', null),
@@ -149,6 +154,7 @@
   }
   function dialog(title, html) {
     const opening = $('#overlay').hidden;
+    delete $('#sheet').dataset.device;
     $('#snack').hidden = true;
     if (opening) lastFocus = document.activeElement;
     $('#sheet').innerHTML =
@@ -165,6 +171,7 @@
     syncChrome();
     document.body.style.overflow = '';
     $('#sheet').replaceChildren();
+    delete $('#sheet').dataset.device;
     lastFocus?.focus({ preventScroll: true });
   }
   function confirmBox(title, message, action, label = '确认执行') {
@@ -191,7 +198,7 @@
         credentials: 'omit',
         redirect: 'error',
         headers: {
-          Authorization: 'Bearer ' + target.key,
+          ...(target.key ? { Authorization: 'Bearer ' + target.key } : {}),
           ...(body ? { 'Content-Type': 'application/json' } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
@@ -245,6 +252,15 @@
       const changed = JSON.stringify(data) !== JSON.stringify(next);
       const redraw = offline || changed;
       if (changed) active = '';
+      if (changed && $('#sheet').dataset.device && !busy) {
+        const id = $('#sheet').dataset.device;
+        const old = find(id),
+          current = next.devices.find(d => d.entity_id === id);
+        if (!current || JSON.stringify(old) !== JSON.stringify(current)) {
+          close();
+          toast('设备状态已变化，已同步最新数据');
+        }
+      }
       data = next;
       offline = false;
       lastError = '';
@@ -253,6 +269,8 @@
     } catch (e) {
       if (seq !== serial) return;
       lastError = e.message;
+      if (!$('#overlay').hidden && !$('#pair') && !$('#join')) close();
+      data = null;
       offline = true;
       render();
       if (!silent) toast(lastError, true);
@@ -262,8 +280,8 @@
     dialog(
       '连接 AllLink 中枢',
       `<form id="pair" class="stack">
-    <label><span>中枢地址</span><input name="url" type="url" placeholder="http://192.168.1.10:8000" required value="${escape(link?.url || (hostedByHub ? location.origin : ''))}"></label>
-    <label><span>配对密钥</span><input name="key" type="password" autocomplete="off" required minlength="16" placeholder="中枢的 HUB_TOKEN"></label>
+    <label><span>中枢地址或一次性邀请链接</span><input name="url" type="url" placeholder="http://192.168.1.10:8000" required value="${escape(link?.url || (hostedByHub ? location.origin : ''))}"></label>
+    <label><span>配对密钥</span><input name="key" type="password" autocomplete="off" minlength="16" placeholder="中枢的 HUB_TOKEN"></label>
     <label class="row"><input name="remember" type="checkbox">在这台私人设备记住密钥</label>
     <p class="sub">在中枢的 .alllink/hub-token 中查看自动生成的密钥。HTTP 仅限可信局域网使用，记住后密钥将保存在本机应用数据中。</p>
     <button type="submit" class="primary">连接并同步</button>
@@ -271,9 +289,15 @@
     </form>`,
     );
   }
+  async function join(form) {
+    const response = await api('v1/redeem', { code: form.dataset.code }, 'POST', { url: location.origin });
+    await accept(form, { url: location.origin, key: response.token }, form.elements.remember.checked);
+  }
   async function pair(form) {
     const input = new FormData(form);
     const parsed = new URL(input.get('url'));
+    const invite = /^#pair=([a-zA-Z0-9_-]{32})$/.exec(parsed.hash);
+    if (invite) parsed.hash = '';
     if (
       !['http:', 'https:'].includes(parsed.protocol) ||
       parsed.username ||
@@ -283,12 +307,19 @@
       parsed.hash
     )
       throw Error('请填写完整的 HTTP 或 HTTPS 中枢根地址');
-    const target = { url: parsed.origin, key: input.get('key').trim() };
+    let key = input.get('key').trim();
+    if (invite) key = (await api('v1/redeem', { code: invite[1] }, 'POST', { url: parsed.origin })).token;
+    if (!key) throw Error('请输入配对密钥或使用邀请链接');
+    const target = { url: parsed.origin, key };
+    return accept(form, target, input.has('remember'));
+  }
+  async function accept(form, target, remember) {
     const home = await readHome(target);
     if (!form.isConnected) return;
     ++serial;
     link = target;
-    write('link', input.has('remember') ? link : null);
+    write('link', remember ? link : null);
+    watch(link);
     data = home;
     offline = false;
     resetPage();
@@ -324,6 +355,16 @@
       );
     if (d.domain === 'scene') return known(d) ? '点击运行' : '只读';
     if (d.domain === 'sensor') return d.state + (a.unit_of_measurement || '');
+    if (d.domain === 'vacuum')
+      return (
+        { docked: '充电座待机', cleaning: '清扫中', returning: '返回中', paused: '暂停', idle: '空闲' }[
+          d.state
+        ] || d.state
+      );
+    if (d.domain === 'camera') return d.state === 'idle' ? '待机' : d.state;
+    if (d.domain === 'binary_sensor' && a.device_class === 'moisture') return isOn(d) ? '检测到水' : '干燥';
+    if (d.domain === 'binary_sensor' && a.device_class === 'connectivity')
+      return isOn(d) ? '已联网' : '未联网';
     if (d.domain === 'binary_sensor')
       return ['window', 'opening', 'door'].includes(a.device_class)
         ? isOn(d)
@@ -455,19 +496,59 @@
       offline || data.read_only ? 'disabled' : '',
     );
   }
+  const owner = () => !link || data?.role === 'owner' || (data && !data.role);
+  const panel = memberPanel({
+    api,
+    dialog,
+    button,
+    escape,
+    devices: () => data.devices,
+    origin: () => link.url,
+  });
   const space = homeSpace({
-    read, write, button, icon, escape, toast,
-    devices: () => offline ? [] : data?.devices || [],
+    owner,
+    remote: () => link,
+    snapshot: () => data,
+    device,
+    symbol: d => icon(deviceIcons[d.entity_id] || types[d.domain]?.[0]),
+    async publish(layout, revision) {
+      if (!link) {
+        data.layout = layout;
+        if (layout)
+          for (const b of layout.bindings) {
+            const d = find(b.entity_id);
+            if (d) d.room = layout.survey.rooms.find(r => r.id === b.room_id).name;
+          }
+        record('已保存设备布局');
+        render();
+      } else {
+        try {
+          await api('v1/layout', { layout, revision }, 'PUT');
+        } catch (error) {
+          await sync(true);
+          throw error;
+        }
+        await sync(true);
+        if (offline) throw Error('保存后同步失败，请重连核对');
+      }
+    },
+    read,
+    write,
+    button,
+    icon,
+    escape,
+    toast,
+    devices: () => (offline ? [] : data?.devices || []),
     refresh(open, filter) {
       if (open) {
         page = 'home';
         room = '';
         close();
-        window.scrollTo(0,0);
+        window.scrollTo(0, 0);
       }
       if (filter) room = filter;
       if (page === 'home') render();
-      if (filter) $('.deviceHead')?.scrollIntoView({block:'start'});
+      if (filter) $('.deviceHead')?.scrollIntoView({ block: 'start' });
     },
   });
   function home() {
@@ -476,9 +557,11 @@
     const list = data.devices.filter(d => !room || d.room === room);
     return (
       space.html(hero()) +
-      `<div class="sectionTitle"><h2>快捷场景</h2>${button('管理场景' + icon('chevron-right'), 'go:scenes', 'link')}</div>
-    ${data.scenes.length ? '<div class="sceneGrid">' + data.scenes.slice(0, 4).map(quick).join('') + '</div>' : button(icon('plus') + '创建第一个场景', 'create', 'neutral full')}
-    <div class="deviceHead"><div class="sectionTitle"><h2>我的设备 <small>${list.length}</small></h2>${button(icon('refresh-cw') + '刷新', 'refresh', 'link')}</div>
+      (owner()
+        ? `<div class="sectionTitle"><h2>快捷场景</h2>${button('管理场景' + icon('chevron-right'), 'go:scenes', 'link')}</div>
+    ${data.scenes.length ? '<div class="sceneGrid">' + data.scenes.slice(0, 4).map(quick).join('') + '</div>' : button(icon('plus') + '创建第一个场景', 'create', 'neutral full')}`
+        : '') +
+      `<div class="deviceHead"><div class="sectionTitle"><h2>我的设备 <small>${list.length}</small></h2>${button('模型库', 'catalog', 'link')}${button(icon('refresh-cw') + '刷新', 'refresh', 'link')}</div>
     <div class="tabs rooms" aria-label="房间">${['', ...rooms].map(r => button(escape(r || '全部'), 'filter:' + r, r === room ? 'selected' : '', 'aria-pressed="' + (r === room) + '"')).join('')}</div></div>
     ${list.length ? '<div class="grid">' + list.map(card).join('') + '</div>' : noDevice('暂无可用设备，检查中枢的接入配置后刷新')}`
     );
@@ -602,6 +685,8 @@
     if (!d) throw Error('设备已移除');
     const can = !offline && !broken(d),
       [i, c] = types[d.domain] || [];
+    const modelKey = data.layout?.bindings.find(b => b.entity_id === id)?.model || d.product?.key;
+    const product = catalogue.products.get(modelKey);
     const direct = d.capabilities.filter(a => !a.startsWith('set_'));
     dialog(
       d.name,
@@ -620,14 +705,20 @@
             .join('')
         : ''
     }
-    <label><span>所在房间</span><input id="room" maxlength="24" value="${escape(d.room)}"></label>
-    ${button('保存房间', 'saveRoom', 'neutral full', offline ? 'disabled' : '')}
+    ${product ? button(escape(product.brand + ' · ' + product.model) + ' ↗', 'model:' + modelKey, 'neutral full') : ''}
+    ${
+      owner()
+        ? `<label><span>所在房间</span><input id="room" maxlength="24" value="${escape(d.room)}"></label>
+    ${button('保存房间', 'saveRoom', 'neutral full', offline ? 'disabled' : '')}`
+        : `<small>所在房间 · ${escape(d.room)}</small>`
+    }
     </div>`,
     );
     $('#sheet').dataset.device = id;
   }
 
   function sceneList() {
+    if (!owner()) return noDevice('家庭场景仅供管理员使用');
     return (
       `<div class="sectionTitle"><p class="sub">${link ? '每日定时由中枢执行 · ' + escape(data.timezone || '本地时区') : '体验家庭可手动执行，连接中枢后支持每日定时。'}</p>
     ${button(icon('plus') + '新建', 'create', 'link', offline || data.read_only ? 'disabled' : '')}</div>` +
@@ -884,17 +975,23 @@
     ${button(link ? '重新配对' : '连接中枢', 'connect', 'primary')}</div>
     ${link ? `<div class="row">${button('刷新', 'refresh', 'neutral grow')}${button('断开连接', 'disconnect', 'neutral grow')}</div>` : ''}
     </div>
+    ${link && data?.role === 'owner' ? button('家庭成员与扫码配对', 'members', 'primary full') : ''}
+    ${link && data && !owner() ? `<p class="sub">成员权限 · ${data.read_only ? '仅查看' : '可控制授权设备'}</p>` : ''}
     ${integrationPanel()}
-    ${androidScan || window.webkit?.messageHandlers?.allLinkScan ? `
+    ${
+      androidScan || window.webkit?.messageHandlers?.allLinkScan
+        ? `
     <div class="sectionTitle"><h2>家庭空间</h2></div>
     <div class="panel">
       <div class="row wrap">${symbol('scan-line', 'blue')}
         <div class="grow"><h3>扫描我的家</h3><p class="sub">${androidScan ? '用相机对准墙角，生成户型、标记门窗并拍照。' : '用激光雷达采集户型与照片，在本机管理和导出项目。'}</p></div>
         ${button('扫描与导出', 'roomScan', 'primary')}
       </div>
-    </div>` : ''}
+    </div>`
+        : ''
+    }
     ${
-      link && !offline
+      link && !offline && owner()
         ? `<div class="sectionTitle"><h2>音箱和电脑</h2>${button(icon('refresh-cw') + '查找设备', 'scan', 'link')}</div>
     <div class="panel stack"><p class="sub">这些操作通过中枢控制真实设备，即使家电处于模拟模式。</p>
     ${pods.map((p, i) => `<div class="row">${symbol('speaker', 'blue')}<div class="grow"><h3>${escape(p.name)}</h3><small>${escape(p.model)}</small></div>${button('控制', 'pod:' + i)}</div>`).join('')}
@@ -930,7 +1027,7 @@
         .join('')}</div>
     </div></div>
     <div class="sectionTitle"><h2>关于 AllLink</h2></div>
-    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.11 · Liquid Glass</small></div>
+    <div class="panel stack"><div class="between"><h3>AllLink</h3><small>v0.1.12 · Liquid Glass</small></div>
     <p class="sub">体验家庭演示客厅、卧室与书房。连接中枢后，以 Home Assistant 实际提供的设备能力为准。定时任务需要中枢保持运行。</p>
     ${link ? '' : button('恢复初始体验家庭', 'reset', 'neutral')}
     </div>`;
@@ -1020,11 +1117,41 @@
       [idx, sub] = args;
     const id = $('#sheet').dataset.device;
     switch (op) {
+      case 'members':
+        return panel.show();
+      case 'grant':
+        return panel.edit(arg);
+      case 'revoke':
+      case 'revokeNow':
+        return panel.revoke(arg, op === 'revokeNow');
+      case 'catalog':
+        dialog(
+          '设备模型库',
+          `<div class="stack"><p class="sub">共 ${catalogue.products.size} 款 · 选择模型查看参数和三维外观。演示状态与厂商实际接入能力可能不同。</p>${catalogue.grid(button, escape)}</div>`,
+        );
+        catalogue.render($('#sheet'));
+        break;
+      case 'model': {
+        const p = catalogue.products.get(arg);
+        const d = data?.devices.find(
+          d =>
+            d.product?.key === arg ||
+            data.layout?.bindings.some(b => b.entity_id === d.entity_id && b.model === arg),
+        );
+        dialog(
+          p.category,
+          catalogue.detail(p, escape) +
+            `<div class="row wrap">${button('全部模型', 'catalog', 'neutral grow')}${d ? button('查看设备', 'device:' + d.entity_id, 'primary grow') : ''}</div>`,
+        );
+        catalogue.render($('#sheet'));
+        break;
+      }
       case 'space':
         await space.action(arg);
         break;
       case 'roomScan':
-        if (typeof window.AllLinkChrome?.openScanLibrary === 'function') window.AllLinkChrome.openScanLibrary();
+        if (typeof window.AllLinkChrome?.openScanLibrary === 'function')
+          window.AllLinkChrome.openScanLibrary();
         else window.webkit?.messageHandlers?.allLinkScan?.postMessage('open');
         break;
       case 'close':
@@ -1053,6 +1180,7 @@
       case 'disconnect':
         ++serial;
         link = null;
+        watch(null);
         offline = false;
         write('link', null);
         data = localHome();
@@ -1086,6 +1214,8 @@
           await api('v1/room', { entity_id: id, room: next }, 'PUT');
           await sync(true);
         } else {
+          if (data.layout && find(id).room !== next)
+            data.layout = { ...data.layout, bindings: data.layout.bindings.filter(b => b.entity_id !== id) };
           find(id).room = next;
           record(find(id).name + ' · 移至' + next);
         }
@@ -1242,6 +1372,8 @@
   document.addEventListener('submit', e => {
     e.preventDefault();
     const f = e.target;
+    if (f.id === 'grant') guard(() => panel.save(f));
+    if (f.id === 'join') guard(() => join(f));
     if (f.id === 'pair') guard(() => pair(f));
     if (f.id === 'editor') guard(() => saveScene(f));
     if (f.id === 'chat') guard(() => parse(f.elements.q.value, f.elements.llm?.checked));
@@ -1276,7 +1408,48 @@
   });
   applyTheme();
   render();
-  if (link) sync(true);
+  let scheduled,
+    updating = false,
+    dirty = false;
+  function invalidate() {
+    if (updating) {
+      dirty = true;
+      return;
+    }
+    if (scheduled) return;
+    scheduled = setTimeout(async () => {
+      if (!link || document.hidden || $('#join') || $('#pair')) {
+        scheduled = null;
+        return;
+      }
+      if (busy) {
+        scheduled = null;
+        return invalidate();
+      }
+      const before = serial;
+      scheduled = null;
+      updating = true;
+      await sync(true);
+      updating = false;
+      if (link && (dirty || serial !== before + 1)) invalidate();
+      dirty = false;
+    }, 180);
+  }
+  const watch = liveUpdates(invalidate);
+  const invitation = hostedByHub && /^#pair=([a-zA-Z0-9_-]{32})$/.exec(location.hash);
+  if (invitation) {
+    history.replaceState(null, '', location.pathname);
+    dialog(
+      '加入家庭',
+      `<form class="stack" id="join" data-code="${invitation[1]}">
+      <p>确认连接 ${escape(location.origin)}？请确认这是你信任的家庭中枢。${link ? '将替换当前配对。' : ''}</p>
+      <label class="row"><input type="checkbox" name="remember">在这台私人设备记住配对</label>
+      <button class="primary">确认加入</button></form>`,
+    );
+  } else if (link) {
+    sync(true);
+    watch(link);
+  }
   if (hostedByHub && location.pathname === '/' && window.isSecureContext && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => console.info('当前浏览器未启用离线缓存'));
   }
@@ -1284,7 +1457,7 @@
     refreshIfVisible();
   }, 20000);
   function refreshIfVisible() {
-    if (link && !busy && !document.hidden && $('#overlay').hidden && (page !== 'assistant' || offline))
+    if (link && !busy && !document.hidden && !$('#pair') && !$('#join') && (page !== 'assistant' || offline))
       sync(true);
   }
   document.addEventListener('visibilitychange', refreshIfVisible);

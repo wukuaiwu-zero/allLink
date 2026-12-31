@@ -19,7 +19,16 @@ internal class HomeState(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("native-home", Context.MODE_PRIVATE)
     private val sample = app.assets.open("demo.json").bufferedReader().use { it.readText() }
 
-    private fun demo() = Household(JSONObject(prefs.getString("demo", sample)!!))
+    private fun demo(): Household {
+        val saved = JSONObject(prefs.getString("demo", sample)!!)
+        val old = saved.list("devices").associateBy { it.getString("entity_id") }
+        for (row in JSONObject(sample).list("devices")) {
+            val d = old[row.getString("entity_id")]
+            if (d == null) saved.getJSONArray("devices").put(row)
+            else d.put("product", row.get("product")).put("pose", row.get("pose"))
+        }
+        return Household(saved)
+    }
 
     var hub by
         mutableStateOf(
@@ -45,7 +54,26 @@ internal class HomeState(app: Application) : AndroidViewModel(app) {
     var theme by mutableStateOf(prefs.getString("theme", "跟随系统")!!)
     var liquid by mutableStateOf(prefs.getBoolean("liquid", true))
     var mode by mutableIntStateOf(prefs.getInt("mode", 0))
-    var plan by mutableStateOf(Plan.example())
+    var localPlan by mutableStateOf(Plan.example())
+    var preferLocal by mutableStateOf(false)
+    val plan get() = if (preferLocal) localPlan else home?.shared ?: localPlan
+    val owner get() = home?.raw?.optString("role","owner") == "owner"
+
+    fun publish() {
+        val revision = home?.raw?.optInt("layout_revision") ?: return
+        val scan = localPlan.survey ?: return
+        ask("将本机户型共享到中枢，替换现有共享户型和设备定位？不含照片。") {
+            request {
+                val link = hub ?: return@request
+                val layout = JSONObject().put("survey", scan).put("bindings", JSONArray())
+                withContext(Dispatchers.IO) {
+                    link.request("v1/layout", JSONObject().put("revision", revision).put("layout",layout), "PUT")
+                }
+                preferLocal = false
+                readRemote(link)
+            }
+        }
+    }
     var focus by mutableStateOf("")
     var hubs by mutableStateOf(emptyList<JSONObject>())
     var speakers by mutableStateOf(emptyList<JSONObject>())
@@ -85,7 +113,7 @@ internal class HomeState(app: Application) : AndroidViewModel(app) {
     fun readPlan(open: Boolean = false) {
         val app = getApplication<Application>()
         val id = app.getSharedPreferences("scan", 0).getString(HOME_PLAN, null)
-        if (id == null && plan.sample) return
+        if (id == null && localPlan.sample) return
         planRead?.cancel()
         planRead =
             viewModelScope.launch {
@@ -95,13 +123,14 @@ internal class HomeState(app: Application) : AndroidViewModel(app) {
                         else runCatching { Plan.from(ScanStore(app).project(id).data) }.getOrNull()
                     }
                 if (result == null) {
-                    plan = Plan.example()
+                    localPlan = Plan.example()
                     focus = ""
                     selectMode(0)
                     if (id != null) notifyUser("该户型暂时无法预览，原项目已保留")
                 } else {
                     if (open || result.id != plan.id) focus = ""
-                    plan = result
+                    localPlan = result
+                    if (open) preferLocal = true
                     if (open) {
                         page = 0
                         filter = ""
@@ -133,6 +162,7 @@ internal class HomeState(app: Application) : AndroidViewModel(app) {
     }
 
     private fun resetPage() {
+        preferLocal = false
         filter = ""
         page = 0
         active = ""
@@ -181,12 +211,12 @@ internal class HomeState(app: Application) : AndroidViewModel(app) {
         }
 
     fun pair(address: String, key: String, remember: Boolean) = request {
-        val next = Hub(address, key.trim())
+        val next = withContext(Dispatchers.IO) { Hub.paired(address.trim(), key.trim()) }
         val snapshot = withContext(Dispatchers.IO) { next.getState() }
         prefs
             .edit()
             .putString("address", next.base.takeIf { remember })
-            .putString("token", key.trim().takeIf { remember })
+            .putString("token", next.credential().takeIf { remember })
             .apply()
         hub = next
         home = snapshot
@@ -198,6 +228,7 @@ internal class HomeState(app: Application) : AndroidViewModel(app) {
     private suspend fun readRemote(link: Hub) {
         try {
             val snapshot = withContext(Dispatchers.IO) { link.getState() }
+            if (snapshot.raw.optInt("layout_revision") != home?.raw?.optInt("layout_revision")) focus = ""
             home = snapshot
             error = ""
             if (snapshot.devices.none { it.room == filter }) filter = ""

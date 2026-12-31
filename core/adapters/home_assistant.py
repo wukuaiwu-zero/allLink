@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from core.catalog import sample_devices
 from core.config import settings
 from core.devices import (
     HVAC_MODES,
@@ -18,81 +19,6 @@ from core.devices import (
     number,
     validate,
 )
-
-
-def sample_devices():
-    return [
-        make_device(
-            "light.living_room_main",
-            "客厅主灯",
-            "on",
-            {
-                "brightness": 80,
-                "supported_color_modes": ["color_temp"],
-                "min_color_temp_kelvin": 2700,
-                "max_color_temp_kelvin": 6500,
-                "color_temp_kelvin": 4000,
-            },
-            "客厅",
-        ),
-        make_device(
-            "cover.curtain",
-            "落地窗帘",
-            "open",
-            {
-                "current_position": 100,
-                "device_class": "curtain",
-                "supported_features": 15,
-            },
-            "客厅",
-        ),
-        make_device(
-            "climate.living",
-            "中央空调",
-            "cool",
-            {
-                "temperature": 26,
-                "current_temperature": 24,
-                "hvac_mode": "cool",
-                "hvac_modes": ["cool", "heat", "auto", "dry", "fan_only", "off"],
-                "min_temp": 16,
-                "max_temp": 30,
-                "target_temp_step": 0.5,
-                "unit_of_measurement": "°C",
-            },
-            "客厅",
-        ),
-        make_device("switch.tv", "电视", "off", {}, "客厅"),
-        make_device(
-            "binary_sensor.presence",
-            "人体存在传感器",
-            "on",
-            {"device_class": "occupancy"},
-            "客厅",
-        ),
-        make_device(
-            "sensor.humidity",
-            "湿度传感器",
-            "48",
-            {"unit_of_measurement": "%", "device_class": "humidity"},
-            "客厅",
-        ),
-        make_device("light.bedside", "床头灯", "off", {"brightness": 30}, "卧室"),
-        make_device(
-            "climate.bedroom_ac",
-            "卧室空调",
-            "off",
-            {
-                "temperature": 25,
-                "hvac_mode": "cool",
-                "hvac_modes": ["cool", "dry", "fan_only", "off"],
-                "unit_of_measurement": "°C",
-            },
-            "卧室",
-        ),
-        make_device("light.desk_lamp", "书桌台灯", "on", {"brightness": 65}, "书房"),
-        make_device("fan.study", "循环扇", "off", {}, "书房"),
-    ]
 
 
 class MockHomeAssistantAdapter(SmartHomeAdapter):
@@ -151,6 +77,7 @@ DOMAINS = {
     "binary_sensor",
     "scene",
     "lock",
+    "vacuum",
 }
 SENSORS = {
     "temperature",
@@ -162,6 +89,14 @@ SENSORS = {
     "opening",
     "window",
     "door",
+    "duration",
+    "connectivity",
+    "moisture",
+    "pm25",
+    "pm10",
+    "carbon_dioxide",
+    "power",
+    "energy",
 }
 
 
